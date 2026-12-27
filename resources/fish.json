@@ -2517,5 +2517,17 @@
       }
     ],
     "rarity_level": 5
+  },
+  {
+    "name": "流星鱼",
+    "name_tw": "流星魚",
+    "type": "路亚重竿",
+    "rarity_level": 4
+  },
+  {
+    "name": "奇虾",
+    "name_tw": "奇蝦",
+    "type": "池钓重竿",
+    "rarity_level": 4
   }
 ]

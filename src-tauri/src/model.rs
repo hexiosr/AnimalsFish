@@ -215,11 +215,8 @@ impl GlobalSettings {
             self.theme = "Light".into();
         }
         self.jitter_range = self.jitter_range.clamp(0, 30);
-        self.gamepad_mappings.toggle.hold_ms =
-            self.gamepad_mappings.toggle.hold_ms.clamp(100, 3000);
-        if self.gamepad_mappings.toggle.mode != "hold" {
-            self.gamepad_mappings.toggle.mode = "press".into();
-        }
+        self.gamepad_mappings.toggle.hold_ms = 500;
+        self.gamepad_mappings.toggle.mode = "press".into();
         if self.gamepad_mappings.toggle.button.trim().is_empty() {
             self.gamepad_mappings.toggle.button = "LS".into();
         }

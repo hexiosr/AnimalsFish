@@ -43,7 +43,17 @@ impl OcrEngine {
                     continue;
                 }
                 let dst = models_dir.join(&name);
-                if !dst.exists() {
+                if src == dst {
+                    continue;
+                }
+                // Always sync bundled models so stale/corrupted cached files
+                // (e.g. wrong line endings) are repaired automatically.
+                let needs_copy = match (std::fs::read(&src), std::fs::read(&dst)) {
+                    (Ok(src_bytes), Ok(dst_bytes)) => src_bytes != dst_bytes,
+                    (Ok(_), Err(_)) => true,
+                    _ => false,
+                };
+                if needs_copy {
                     let _ = std::fs::copy(&src, &dst);
                 }
             }

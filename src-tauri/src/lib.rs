@@ -1,3 +1,4 @@
+pub mod embedded;
 mod core;
 mod input;
 mod model;
@@ -204,6 +205,13 @@ fn set_gamepad_capture(state: State<'_, Arc<AppCore>>, active: bool) -> bool {
 }
 
 #[tauri::command]
+fn clear_logs(state: State<'_, Arc<AppCore>>) {
+    if let Ok(mut logs) = state.logs.lock() {
+        logs.clear();
+    }
+}
+
+#[tauri::command]
 fn export_logs_and_open(state: State<'_, Arc<AppCore>>) -> Result<String, String> {
     let dir = model::data_dir().join("log");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -215,8 +223,27 @@ fn export_logs_and_open(state: State<'_, Arc<AppCore>>) -> Result<String, String
     let latest = dir.join("latest.log");
     let _ = std::fs::write(&latest, &content);
     let _ = std::process::Command::new("explorer").arg(&dir).spawn();
-    state.log(format!("已导出当前运行日志: {}", path.display()));
+    state.log(format!("已保存当前运行日志: {}", path.display()));
     Ok(path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn open_github() -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("rundll32.exe")
+            .args(["url.dll,FileProtocolHandler", "https://github.com/hexiosr/AnimalsFish"])
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg("https://github.com/hexiosr/AnimalsFish")
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -293,7 +320,9 @@ pub fn run() {
             toggle_script,
             take_debug_screenshot,
             set_gamepad_capture,
+            clear_logs,
             export_logs_and_open,
+            open_github,
             open_data_folder,
             window_start_drag,
             window_minimize,

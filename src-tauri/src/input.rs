@@ -2,7 +2,7 @@ use once_cell::sync::OnceCell;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use windows::Win32::Foundation::{HMODULE, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -96,6 +96,7 @@ fn vk_to_name(vk: u32) -> Option<String> {
     let name = match vk {
         0x70..=0x87 => format!("F{}", vk - 0x6F),
         0x30..=0x39 => ((vk as u8) as char).to_string(),
+        0x60..=0x69 => ((vk as u8 - 0x60) as char).to_string(),
         0x41..=0x5A => ((vk as u8) as char).to_string(),
         0x20 => "SPACE".into(),
         0x0D => "ENTER".into(),
@@ -134,7 +135,8 @@ fn check_hotkey(cfg: &HotkeyConfig, mods: u32, key: &str, emit: &EmitFn) -> bool
     if pm != 0 && (mods & 7) == pm && key.len() == 1 {
         if let Some(d) = key.chars().next().and_then(|c| c.to_digit(10)) {
             if (1..=9).contains(&d) {
-                emit(InputEvent::Preset(d as usize));
+                // 按键 1~9 对应预设列表第 1~9 项，内部索引从 0 开始
+                emit(InputEvent::Preset((d - 1) as usize));
                 return true;
             }
         }
@@ -303,7 +305,7 @@ pub fn start_gamepad(shared: Arc<GamepadShared>, emit: EmitFn) {
             Ok(g) => g,
             Err(_) => return,
         };
-        let mut held: Option<(String, Instant, bool)> = None;
+        let mut held: Option<String> = None;
         loop {
             while let Some(ev) = gilrs.next_event() {
                 use gilrs::EventType::*;
@@ -311,7 +313,7 @@ pub fn start_gamepad(shared: Arc<GamepadShared>, emit: EmitFn) {
                     ButtonPressed(btn, _) => {
                         let Some(name) = map_button(btn) else { continue };
                         let capturing = shared.capture.load(Ordering::SeqCst);
-                        held = Some((name.to_string(), Instant::now(), false));
+                        held = Some(name.to_string());
                         if capturing {
                             emit(InputEvent::GamepadCapture {
                                 button: name.to_string(),
@@ -319,7 +321,7 @@ pub fn start_gamepad(shared: Arc<GamepadShared>, emit: EmitFn) {
                                 held_ms: 0,
                             });
                         } else if let Ok(cfg) = shared.cfg.lock() {
-                            if cfg.enabled && cfg.button == name && cfg.mode == "press" {
+                            if cfg.enabled && cfg.button == name {
                                 emit(InputEvent::Toggle);
                             }
                         }
@@ -327,33 +329,18 @@ pub fn start_gamepad(shared: Arc<GamepadShared>, emit: EmitFn) {
                     ButtonReleased(btn, _) => {
                         let Some(name) = map_button(btn) else { continue };
                         let capturing = shared.capture.load(Ordering::SeqCst);
-                        if let Some((b, started, _)) = held.take() {
-                            if b == name {
-                                let ms = started.elapsed().as_millis() as u32;
-                                if capturing {
-                                    emit(InputEvent::GamepadCapture {
-                                        button: name.to_string(),
-                                        pressed: false,
-                                        held_ms: ms,
-                                    });
-                                }
+                        if held.as_deref() == Some(name) {
+                            held = None;
+                            if capturing {
+                                emit(InputEvent::GamepadCapture {
+                                    button: name.to_string(),
+                                    pressed: false,
+                                    held_ms: 0,
+                                });
                             }
                         }
                     }
                     _ => {}
-                }
-            }
-            // hold-mode trigger
-            if let Some((b, started, done)) = &mut held {
-                if !*done && shared.capture.load(Ordering::SeqCst) == false {
-                    if let Ok(cfg) = shared.cfg.lock() {
-                        if cfg.enabled && cfg.mode == "hold" && cfg.button == *b {
-                            if started.elapsed().as_millis() as u32 >= cfg.hold_ms {
-                                *done = true;
-                                emit(InputEvent::Toggle);
-                            }
-                        }
-                    }
                 }
             }
             std::thread::sleep(Duration::from_millis(8));

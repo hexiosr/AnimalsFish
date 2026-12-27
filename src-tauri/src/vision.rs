@@ -116,19 +116,28 @@ impl Vision {
             candidates.push(d.join("resources"));
             candidates.push(d.clone());
         }
-        candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("resources"));
+        if cfg!(debug_assertions) {
+            candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("resources"));
+        }
         if let Ok(exe) = std::env::current_exe() {
             if let Some(dir) = exe.parent() {
                 candidates.push(dir.join("resources"));
                 candidates.push(dir.join("_up_").join("resources"));
             }
         }
-        let root = candidates
+        let mut root = candidates
             .into_iter()
-            .find(|p| p.join("F1_grayscale.png").exists())
-            .unwrap_or_else(|| PathBuf::from("resources"));
+            .find(|p| p.join("images").join("F1_grayscale.png").exists());
+        if root.is_none() {
+            let embedded_root = crate::embedded::prepare_runtime_resources();
+            if embedded_root.join("images").join("F1_grayscale.png").exists() {
+                root = Some(embedded_root);
+            }
+        }
+        let root = root.unwrap_or_else(|| PathBuf::from("resources"));
+        let templates_dir = root.join("images");
         let mut raw = HashMap::new();
-        if let Ok(rd) = std::fs::read_dir(&root) {
+        if let Ok(rd) = std::fs::read_dir(&templates_dir) {
             for ent in rd.flatten() {
                 let path = ent.path();
                 if path.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("png")) != Some(true) {

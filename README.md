@@ -6,9 +6,9 @@ Windows 桌面辅助钓鱼工具（Rust 重写版，Tauri v2 + 静态 Web 前端
 
 ## 说明
 
-- 当前分支 `rust-rewrite` 为 Rust 重写版本，界面与功能对齐原 Python 版。
+- `main` 分支为 Rust 版本（Tauri v2 + 静态 Web 前端），项目已完全迁移至 Rust。
 - 用户配置目录：`%APPDATA%\AnimalsFishRust`
-- OCR 模型与 DirectML 运行库已随资源内置，首次启动会自动准备模型，无需额外联网下载。
+- OCR 模型与 DirectML 运行库已随程序内置，单文件 exe 首次启动会自动释放到配置目录，无需额外联网下载。
 
 ## 开发与构建
 
@@ -17,10 +17,7 @@ Windows 桌面辅助钓鱼工具（Rust 重写版，Tauri v2 + 静态 Web 前端
 ```powershell
 npm install
 npm run tauri dev
-npm run tauri build
+npm run tauri build -- --no-bundle
 ```
 
-构建产物位于 `src-tauri/target/release/`：
-
-- 可执行文件：`src-tauri/target/release/animalsfish.exe`
-- NSIS 安装包：`src-tauri/target/release/bundle/nsis/AnimalsFish_0.1.0_x64-setup.exe`
+单文件构建产物位于 `src-tauri/target/release/animalsfish.exe`（可重命名为 `AnimalsFish.exe`），资源已内嵌，双击即可运行，无需安装。

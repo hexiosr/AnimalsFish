@@ -185,18 +185,23 @@ function renderBanner() {
   $('switchKeyBtn').dataset.tip = `按住绑定的切换键 + 数字 1-9 切换对应序号预设`;
 
   $('debugSwitch').classList.toggle('on', !!g.enable_debug_hotkey);
+  const dbgField = $('debugSwitch')?.closest('.debug-field');
+  if (dbgField) dbgField.classList.toggle('debug-off', !g.enable_debug_hotkey);
   const dbgKey = $('debugHotkeyBtn');
-  dbgKey.classList.toggle('hidden', !g.enable_debug_hotkey);
+  dbgKey.classList.remove('hidden');
+  dbgKey.classList.toggle('disabled', !g.enable_debug_hotkey);
   dbgKey.textContent = g.debug_hotkey;
-  dbgKey.dataset.tip = '调试截图快捷键（点击后按下新快捷键）';
+  dbgKey.dataset.tip = g.enable_debug_hotkey
+    ? '调试截图快捷键（点击后按下新快捷键）'
+    : '调试已关闭，开启调试开关后可修改快捷键';
 
   $('pinBtn').classList.toggle('pinned', !!g.always_on_top);
   $('pinBtn').title = g.always_on_top ? '取消置顶' : '置顶窗口';
 }
 
 // ---------- fish card ----------
-function makeItemHtml(icon, title, sub, rightHtml) {
-  return `<div class="item">
+function makeItemHtml(icon, title, sub, rightHtml, extraClass = '') {
+  return `<div class="item ${extraClass}">
     <div class="item-icon">${icon}</div>
     <div class="item-text">
       <div class="item-title" title="${escapeHtml(title)}">${escapeHtml(title)}</div>
@@ -334,9 +339,6 @@ async function onFishSave() {
 // ---------- global card ----------
 function gamepadMappingLabel(mapping) {
   if (!mapping || !mapping.button) return 'LS';
-  if (mapping.mode === 'hold') {
-    return `${mapping.button} (${(Number(mapping.hold_ms || 500) / 1000).toFixed(1)}s)`;
-  }
   return mapping.button;
 }
 
@@ -368,10 +370,11 @@ function renderGlobal() {
       `<div class="control-row">
         <button class="key-pill gamepad-toggle ${g.enable_gamepad ? '' : 'disabled'}" id="gamepadHotkeyBtn" data-tip="${g.enable_gamepad ? '点击后按下手柄按键完成绑定' : '请先开启右侧开关'}">${escapeHtml(gamepadMappingLabel(mapping))}</button>
         ${switchHtml('gamepadSwitch', g.enable_gamepad)}
-      </div>`
+      </div>`,
+      g.enable_gamepad ? '' : 'item-off'
     ),
-    makeItemHtml(ICONS.jiashi, '自动加时', "检测到加时弹窗时自动点击'是'", switchHtml('jiashiSwitch', g.enable_jiashi)),
-    makeItemHtml(ICONS.eye, '视觉防挂机', '检测挂机弹窗并自动点击恢复', switchHtml('afkSwitch', g.enable_anti_afk)),
+    makeItemHtml(ICONS.jiashi, '自动加时', "检测到加时弹窗时自动点击'是'", switchHtml('jiashiSwitch', g.enable_jiashi), g.enable_jiashi ? '' : 'item-off'),
+    makeItemHtml(ICONS.eye, '视觉防挂机', '检测挂机弹窗并自动点击恢复', switchHtml('afkSwitch', g.enable_anti_afk), g.enable_anti_afk ? '' : 'item-off'),
     makeItemHtml(
       ICONS.sliders,
       '时间抖动范围',
@@ -387,7 +390,10 @@ function renderGlobal() {
   $('keyboardHotkeyBtn').addEventListener('click', () => beginKeyCapture('hotkey'));
   $('gamepadSwitch').addEventListener('click', () => saveGlobal({ enable_gamepad: !g.enable_gamepad }));
   $('gamepadHotkeyBtn').addEventListener('click', () => {
-    if (!state.config.global_settings.enable_gamepad) return;
+    if (!state.config.global_settings.enable_gamepad) {
+      toast('请先开启右侧的手柄快捷键开关', 'info', 1800);
+      return;
+    }
     beginGamepadCapture();
   });
   $('jiashiSwitch').addEventListener('click', () => saveGlobal({ enable_jiashi: !g.enable_jiashi }));
@@ -709,19 +715,9 @@ async function onGamepadCaptureEvent(payload) {
   if (payload.pressed) {
     if (ui.gamepadButton) return;
     ui.gamepadButton = payload.button;
-    ui.gamepadPressStart = performance.now();
-    if (btn) btn.textContent = `${payload.button} (0.0s)`;
-    if (ui.gamepadTimer) clearInterval(ui.gamepadTimer);
-    ui.gamepadTimer = setInterval(() => {
-      if (!ui.gamepadCapturing || !ui.gamepadButton) return;
-      const el = (performance.now() - ui.gamepadPressStart) / 1000;
-      if (btn) btn.textContent = `${ui.gamepadButton} (${el.toFixed(1)}s)`;
-    }, 100);
+    if (btn) btn.textContent = payload.button;
   } else if (payload.button === ui.gamepadButton) {
-    const held = Number(payload.held_ms || 0);
-    const mode = held >= 500 ? 'hold' : 'press';
-    const holdMs = Math.min(3000, Math.max(100, Math.round(held)));
-    const mapping = { button: payload.button, mode, hold_ms: holdMs };
+    const mapping = { button: payload.button, mode: 'press', hold_ms: 500 };
     stopGamepadCapture();
     const settings = JSON.parse(JSON.stringify(state.config.global_settings));
     settings.gamepad_mappings = settings.gamepad_mappings || {};
@@ -729,13 +725,7 @@ async function onGamepadCaptureEvent(payload) {
     try {
       const cfg = await call('save_global_settings', { settings });
       applyConfig(cfg, false);
-      toast(
-        mode === 'hold'
-          ? `已绑定手柄按键：${payload.button}（长按 ${(holdMs / 1000).toFixed(1)}s）`
-          : `已绑定手柄按键：${payload.button}`,
-        'success',
-        2200
-      );
+      toast(`已绑定手柄按键：${payload.button}`, 'success', 2200);
     } catch (e) {
       toast(`保存手柄快捷键失败：${errMsg(e)}`, 'error');
     }
@@ -789,6 +779,12 @@ function updateTimerDisplay() {
 }
 
 // ---------- logs ----------
+function logLineClass(message) {
+  const text = String(message ?? '');
+  if (text.startsWith('钓到鱼:') || text.startsWith('钓到鱼：')) return 'log-line log-catch';
+  return 'log-line';
+}
+
 function appendLog(message) {
   state.logs.push(message);
   if (state.logs.length > 500) {
@@ -797,7 +793,7 @@ function appendLog(message) {
   const field = $('logField');
   if (!field) return;
   const div = document.createElement('div');
-  div.className = 'log-line';
+  div.className = logLineClass(message);
   div.textContent = message;
   field.appendChild(div);
   while (field.childElementCount > 500) field.removeChild(field.firstElementChild);
@@ -810,7 +806,7 @@ function renderLogs() {
   field.innerHTML = '';
   for (const line of state.logs.slice(-500)) {
     const div = document.createElement('div');
-    div.className = 'log-line';
+    div.className = logLineClass(line);
     div.textContent = line;
     field.appendChild(div);
   }
@@ -959,9 +955,32 @@ function bindStaticEvents() {
 
   $('debugSwitch').addEventListener('click', () => {
     const next = !state.config.global_settings.enable_debug_hotkey;
+    if (!next && ui.captureTarget === 'debug_hotkey') endCaptureUi();
     saveGlobal({ enable_debug_hotkey: next });
   });
-  $('debugHotkeyBtn').addEventListener('click', () => beginKeyCapture('debug_hotkey'));
+  $('debugHotkeyBtn').addEventListener('click', () => {
+    if (!state.config.global_settings.enable_debug_hotkey) return;
+    beginKeyCapture('debug_hotkey');
+  });
+
+  $('githubLink').addEventListener('click', async () => {
+    try {
+      await call('open_github');
+    } catch (e) {
+      toast(`打开 GitHub 失败：${errMsg(e)}`, 'error');
+    }
+  });
+
+  $('clearLogsBtn').addEventListener('click', async () => {
+    try {
+      await call('clear_logs');
+      state.logs = [];
+      renderLogs();
+      toast('已清理当前日志', 'success', 1600);
+    } catch (e) {
+      toast(`清理日志失败：${errMsg(e)}`, 'error');
+    }
+  });
 
   $('exportLogsBtn').addEventListener('click', async () => {
     try {
@@ -1100,6 +1119,8 @@ async function init() {
   state.dataDir = boot.data_dir || '';
   state.config = boot.config;
   state.logs = Array.isArray(boot.logs) ? boot.logs.slice(-500) : [];
+  const footerVersion = $('footerVersion');
+  if (footerVersion && boot.version) footerVersion.textContent = `v${boot.version}`;
   ui.bootLoaded = true;
   resetFishDraft();
   applyTheme(state.config.global_settings.theme);

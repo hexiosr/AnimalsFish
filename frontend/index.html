@@ -12,6 +12,15 @@
     <div class="aurora aurora-b"></div>
     <div class="aurora aurora-c"></div>
 
+    <svg class="watermark-layer" aria-hidden="true" focusable="false">
+      <defs>
+        <pattern id="wmPattern" width="290" height="160" patternUnits="userSpaceOnUse" patternTransform="rotate(-22)">
+          <text x="145" y="88" text-anchor="middle" class="wm-text">免费软件 禁止倒卖</text>
+        </pattern>
+      </defs>
+      <rect width="100%" height="100%" fill="url(#wmPattern)"></rect>
+    </svg>
+
     <header class="titlebar" id="titlebar">
       <div class="titlebar-title">AnimalsFish</div>
       <div class="titlebar-actions">
@@ -66,7 +75,7 @@
         <div class="banner-field debug-field">
           <span class="field-label">调试</span>
           <button class="switch" id="debugSwitch" aria-label="调试" data-tip="开启后可设置调试截图快捷键"></button>
-          <button class="key-pill debug-key hidden" id="debugHotkeyBtn" data-tip="点击后按下快捷键绑定调试截图"></button>
+          <button class="key-pill debug-key" id="debugHotkeyBtn" data-tip="点击后按下快捷键绑定调试截图"></button>
         </div>
       </div>
 
@@ -100,13 +109,32 @@
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 9l3 3-3 3M12.5 15H17"/></svg>
             <h2>运行日志</h2>
           </div>
-          <button class="icon-btn" id="exportLogsBtn" data-tip="打开反馈材料文件夹，并导出当前保留日志" aria-label="导出日志">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h6a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/></svg>
-          </button>
+          <div class="log-actions">
+            <button class="icon-btn" id="clearLogsBtn" data-tip="清理当前日志" aria-label="清理当前日志">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"/><path d="M6.5 14.5l7.8-7.8a1.8 1.8 0 0 1 2.6 0l1.9 1.9a1.8 1.8 0 0 1 0 2.6l-7.8 7.8H8.4z"/><path d="M9.5 10.5l4.6 4.6"/></svg>
+            </button>
+            <button class="icon-btn" id="exportLogsBtn" data-tip="保存并打开存储位置" aria-label="保存并打开存储位置">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h6a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/></svg>
+            </button>
+          </div>
         </div>
         <div class="log-field" id="logField"></div>
       </section>
     </main>
+
+    <footer class="app-footer">
+      <div class="footer-row">
+        <button class="github-link" id="githubLink" type="button" data-tip="打开 GitHub 仓库">
+          <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.65 7.65 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+          <span>github.com/hexiosr/AnimalsFish</span>
+        </button>
+        <span class="footer-sep">·</span>
+        <span class="footer-version" id="footerVersion">v1.0.0</span>
+        <span class="footer-sep">|</span>
+        <span class="footer-free">本软件完全免费，如遇售卖直接举报</span>
+      </div>
+      <div class="footer-row footer-disclaimer">软件仅供学习交流，若因使用此软件导致的任何损失与作者无关</div>
+    </footer>
 
     <div id="dropdown" class="liquid-dropdown hidden"></div>
     <div id="tooltip" class="glass-tooltip hidden"></div>
