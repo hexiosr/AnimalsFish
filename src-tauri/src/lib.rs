@@ -9,6 +9,7 @@ mod worker;
 use core::AppCore;
 use model::{ConfigData, GlobalSettings, Preset};
 use serde::Serialize;
+use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tauri::{Manager, State, WebviewWindow};
@@ -21,6 +22,7 @@ struct Bootstrap {
     paused: bool,
     data_dir: String,
     version: String,
+    fish_rarities: HashMap<String, u8>,
 }
 
 #[tauri::command]
@@ -34,6 +36,7 @@ fn get_bootstrap(state: State<'_, Arc<AppCore>>) -> Bootstrap {
         paused: state.paused.load(Ordering::SeqCst),
         data_dir: model::data_dir().to_string_lossy().to_string(),
         version: env!("CARGO_PKG_VERSION").to_string(),
+        fish_rarities: state.ocr.fish_rarities(),
     }
 }
 

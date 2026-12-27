@@ -22,6 +22,7 @@ const state = {
   status: '已停止',
   paused: true,
   logs: [],
+  fishRarities: {},
   dataDir: '',
   elapsedBeforeMs: 0,
   runStartedAt: null,
@@ -778,9 +779,27 @@ function updateTimerDisplay() {
 }
 
 // ---------- logs ----------
+const QUALITY_RARITY = {
+  标准: 1, 非凡: 2, 稀有: 3, 史诗: 4, 传说: 5, 传奇: 6,
+  標準: 1, 稀少: 3, 史詩: 4, 傳說: 5, 傳奇: 6,
+};
+
+function catchRarityLevel(text) {
+  const nameMatch = text.match(/^钓到鱼[:：]\s*(.+?)(?:[,，]\s*重量|$)/);
+  const fishName = nameMatch ? nameMatch[1].trim() : '';
+  let level = Number(state.fishRarities?.[fishName] || 0);
+  if (!level) {
+    const qMatch = text.match(/品质[:：]\s*([^\s,，]+)/);
+    level = qMatch ? (QUALITY_RARITY[qMatch[1]] || 1) : 1;
+  }
+  return Math.max(1, Math.min(6, level || 1));
+}
+
 function logLineClass(message) {
   const text = String(message ?? '');
-  if (text.startsWith('钓到鱼:') || text.startsWith('钓到鱼：')) return 'log-line log-catch';
+  if (text.startsWith('钓到鱼:') || text.startsWith('钓到鱼：')) {
+    return `log-line log-catch log-catch-r${catchRarityLevel(text)}`;
+  }
   return 'log-line';
 }
 
@@ -1117,6 +1136,7 @@ async function init() {
   }
   state.dataDir = boot.data_dir || '';
   state.config = boot.config;
+  state.fishRarities = boot.fish_rarities || {};
   state.logs = Array.isArray(boot.logs) ? boot.logs.slice(-500) : [];
   const footerVersion = $('footerVersion');
   if (footerVersion && boot.version) footerVersion.textContent = `v${boot.version}`;

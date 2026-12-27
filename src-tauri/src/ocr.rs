@@ -26,6 +26,7 @@ pub struct OcrEngine {
     fish_names_set: HashSet<String>,
     variant_map: HashMap<String, String>,
     alias_map: HashMap<String, String>,
+    fish_rarities: HashMap<String, u8>,
     corrections: HashMap<String, String>,
 }
 
@@ -62,6 +63,7 @@ impl OcrEngine {
         let mut fish_names_set: HashSet<String> = HashSet::new();
         let mut variant_map: HashMap<String, String> = HashMap::new();
         let mut alias_map: HashMap<String, String> = HashMap::new();
+        let mut fish_rarities: HashMap<String, u8> = HashMap::new();
         if let Ok(txt) = std::fs::read_to_string(resource_root.join("fish.json")) {
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(&txt) {
                 if let Some(arr) = v.as_array() {
@@ -72,6 +74,13 @@ impl OcrEngine {
                         }
                         let alias = item.get("alias").and_then(|x| x.as_str()).map(|s| s.trim()).unwrap_or("");
                         let resolved = if alias.is_empty() { name.to_string() } else { alias.to_string() };
+                        let rarity = item
+                            .get("rarity_level")
+                            .and_then(|x| x.as_u64())
+                            .unwrap_or(1)
+                            .clamp(1, 6) as u8;
+                        fish_rarities.insert(name.to_string(), rarity);
+                        fish_rarities.insert(resolved.clone(), rarity);
                         if resolved != name {
                             alias_map.insert(name.to_string(), resolved.clone());
                         }
@@ -82,6 +91,7 @@ impl OcrEngine {
                             }
                         }
                         for var in variants {
+                            fish_rarities.insert(var.clone(), rarity);
                             if fish_names_set.insert(var.clone()) {
                                 fish_names_list.push(var.clone());
                             }
@@ -111,8 +121,13 @@ impl OcrEngine {
             fish_names_set,
             variant_map,
             alias_map,
+            fish_rarities,
             corrections,
         }
+    }
+
+    pub fn fish_rarities(&self) -> HashMap<String, u8> {
+        self.fish_rarities.clone()
     }
 
     pub fn ensure_engine(&self) -> Result<(), String> {
