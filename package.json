@@ -1,0 +1,14 @@
+{
+  "name": "animalsfish",
+  "private": true,
+  "version": "0.1.0",
+  "description": "AnimalsFish 辅助钓鱼工具",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1"
+  }
+}

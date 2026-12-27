@@ -1,0 +1,334 @@
+use crate::input::{self, GamepadCfg, GamepadShared, HotkeyConfig, InputEvent};
+use crate::model::ConfigData;
+use crate::ocr::OcrEngine;
+use crate::vision::{self, Vision};
+use serde_json::json;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tauri::{AppHandle, Emitter};
+
+pub struct AppCore {
+    pub app: AppHandle,
+    pub config: Mutex<ConfigData>,
+    pub vision: Arc<Vision>,
+    pub ocr: Arc<OcrEngine>,
+    pub paused: AtomicBool,
+    pub running: AtomicBool,
+    pub exiting: AtomicBool,
+    pub first_start: AtomicBool,
+    pub status: Mutex<String>,
+    pub logs: Mutex<Vec<String>>,
+    pub gamepad: Arc<GamepadShared>,
+    pub debug_last: Mutex<Option<String>>,
+    pub gamepad_capture: AtomicBool,
+}
+
+impl AppCore {
+    pub fn new(app: AppHandle, resource_dir: Option<std::path::PathBuf>) -> Arc<Self> {
+        let cfg = ConfigData::load();
+        let vision = Arc::new(Vision::new(resource_dir));
+        let ocr = Arc::new(OcrEngine::new(vision.resource_root.clone()));
+        let gamepad = Arc::new(GamepadShared {
+            capture: AtomicBool::new(false),
+            cfg: Mutex::new(GamepadCfg {
+                enabled: cfg.global_settings.enable_gamepad,
+                button: cfg.global_settings.gamepad_mappings.toggle.button.clone(),
+                mode: cfg.global_settings.gamepad_mappings.toggle.mode.clone(),
+                hold_ms: cfg.global_settings.gamepad_mappings.toggle.hold_ms,
+            }),
+        });
+        Arc::new(Self {
+            app,
+            config: Mutex::new(cfg),
+            vision,
+            ocr,
+            paused: AtomicBool::new(true),
+            running: AtomicBool::new(true),
+            exiting: AtomicBool::new(false),
+            first_start: AtomicBool::new(true),
+            status: Mutex::new("已停止".into()),
+            logs: Mutex::new(Vec::new()),
+            gamepad,
+            debug_last: Mutex::new(None),
+            gamepad_capture: AtomicBool::new(false),
+        })
+    }
+
+    pub fn log(&self, msg: impl Into<String>) {
+        let m = msg.into();
+        if let Ok(mut logs) = self.logs.lock() {
+            logs.push(m.clone());
+            let len = logs.len();
+            if len > 500 {
+                logs.drain(0..(len - 500));
+            }
+        }
+        let _ = self.app.emit("log", json!({ "message": m }));
+    }
+
+    pub fn set_status(&self, status: &str) {
+        if let Ok(mut s) = self.status.lock() {
+            *s = status.to_string();
+        }
+        let _ = self.app.emit("status", status.to_string());
+    }
+
+    pub fn status_text(&self) -> String {
+        self.status.lock().map(|s| s.clone()).unwrap_or_else(|_| "已停止".into())
+    }
+
+    pub fn emit_config(&self) {
+        let snapshot = self.config.lock().unwrap().clone();
+        let _ = self.app.emit("config", snapshot);
+    }
+
+    pub fn hotkey_config(&self) -> HotkeyConfig {
+        let cfg = self.config.lock().unwrap();
+        HotkeyConfig {
+            hotkey: cfg.global_settings.hotkey.clone(),
+            debug_hotkey: cfg.global_settings.debug_hotkey.clone(),
+            enable_debug: cfg.global_settings.enable_debug_hotkey,
+            preset_modifier: cfg.global_settings.preset_hotkey_modifier.clone(),
+        }
+    }
+
+    pub fn sync_gamepad(&self) {
+        let cfg = self.config.lock().unwrap();
+        if let Ok(mut g) = self.gamepad.cfg.lock() {
+            g.enabled = cfg.global_settings.enable_gamepad;
+            g.button = cfg.global_settings.gamepad_mappings.toggle.button.clone();
+            g.mode = cfg.global_settings.gamepad_mappings.toggle.mode.clone();
+            g.hold_ms = cfg.global_settings.gamepad_mappings.toggle.hold_ms;
+        }
+    }
+
+    pub fn is_active(&self) -> bool {
+        !self.paused.load(Ordering::SeqCst)
+            && self.running.load(Ordering::SeqCst)
+            && !self.exiting.load(Ordering::SeqCst)
+    }
+
+    pub fn display_label(cfg: &ConfigData, key: &str) -> String {
+        let display = cfg.presets.get(key).map(|p| p.display_name.clone()).unwrap_or_else(|| key.to_string());
+        let template = cfg.presets.get(key).map(|p| p.template_name.clone()).unwrap_or_default();
+        if ConfigData::is_default_slot(key) || display == template {
+            display
+        } else {
+            format!("{display}（{template}）")
+        }
+    }
+
+    pub fn activate_game_window(&self) -> bool {
+        #[cfg(windows)]
+        unsafe {
+            use windows::Win32::UI::WindowsAndMessaging::{SetForegroundWindow, ShowWindow, SW_RESTORE};
+            let hwnd = vision::find_game_window();
+            if hwnd.0.is_null() {
+                return false;
+            }
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+            let ok = SetForegroundWindow(hwnd).as_bool();
+            ok
+        }
+        #[cfg(not(windows))]
+        false
+    }
+
+    pub fn toggle_script(&self) {
+        if self.exiting.load(Ordering::SeqCst) {
+            return;
+        }
+        if self.paused.load(Ordering::SeqCst) {
+            self.paused.store(false, Ordering::SeqCst);
+            self.set_status("运行中");
+            if self.first_start.swap(false, Ordering::SeqCst) {
+                self.log("开始自动化钓鱼...");
+                if self.activate_game_window() {
+                    self.log("已激活游戏窗口");
+                }
+            } else {
+                self.log("自动化已恢复。");
+                if self.activate_game_window() {
+                    self.log("已激活游戏窗口");
+                }
+            }
+        } else {
+            self.pause(None);
+        }
+    }
+
+    pub fn pause(&self, reason: Option<&str>) {
+        self.paused.store(true, Ordering::SeqCst);
+        input::mouse_up_left();
+        let status = match reason {
+            Some(r) => format!("已暂停: {r}"),
+            None => "已暂停".into(),
+        };
+        self.set_status(&status);
+        self.log(format!("脚本暂停，原因: {}，状态已重置，已强制松开鼠标。", status));
+    }
+
+    pub fn switch_preset(&self, key: &str, source: &str) -> bool {
+        let (ok, label) = {
+            let mut cfg = self.config.lock().unwrap();
+            if !cfg.presets.contains_key(key) {
+                return false;
+            }
+            cfg.current_preset = key.to_string();
+            cfg.save();
+            let label = Self::display_label(&cfg, key);
+            (true, label)
+        };
+        if !ok {
+            return false;
+        }
+        self.log(format!("{source}请求更改预设为: {label}"));
+        if !self.paused.load(Ordering::SeqCst) {
+            self.pause(None);
+        }
+        self.set_status(&format!("预设已切换为 '{label}'，脚本已暂停。"));
+        self.log("请检查配置，然后按快捷键继续。");
+        self.emit_config();
+        true
+    }
+
+    pub fn switch_preset_by_index(&self, index0: usize, source: &str) -> bool {
+        let key = {
+            let cfg = self.config.lock().unwrap();
+            cfg.sorted_names().get(index0).cloned()
+        };
+        if let Some(k) = key {
+            self.switch_preset(&k, source)
+        } else {
+            false
+        }
+    }
+
+    pub fn take_debug_screenshot(&self) {
+        let enabled = self.config.lock().unwrap().global_settings.enable_debug_hotkey;
+        if !enabled {
+            return;
+        }
+        self.set_status("正在生成调试截图...");
+        self.log("正在生成调试截图...");
+        match vision::save_debug_overlay(&self.vision) {
+            Some(path) => {
+                let p = path.to_string_lossy().to_string();
+                if let Ok(mut d) = self.debug_last.lock() {
+                    *d = Some(p.clone());
+                }
+                self.log(format!("调试截图已保存: {p}"));
+                self.set_status("调试截图已生成");
+                let _ = std::process::Command::new("rundll32")
+                    .args(["url.dll,FileProtocolHandler", &p])
+                    .spawn();
+            }
+            None => {
+                self.log("截图失败: 无法捕获屏幕");
+                self.set_status("截图失败");
+            }
+        }
+    }
+
+    pub fn handle_input_event(self: &Arc<Self>, ev: InputEvent) {
+        match ev {
+            InputEvent::Toggle => self.toggle_script(),
+            InputEvent::Debug => self.take_debug_screenshot(),
+            InputEvent::Preset(idx) => {
+                self.switch_preset_by_index(idx, "快捷键");
+            }
+            InputEvent::GamepadCapture { button, pressed, held_ms } => {
+                if self.gamepad_capture.load(Ordering::SeqCst) {
+                    let _ = self.app.emit(
+                        "gamepad-capture",
+                        json!({"button": button, "pressed": pressed, "held_ms": held_ms}),
+                    );
+                }
+            }
+        }
+    }
+
+    pub fn start_background(self: &Arc<Self>) {
+        // popup service (always active, like the Python version)
+        {
+            let core = self.clone();
+            std::thread::spawn(move || {
+                core.log("弹窗处理服务已启动。");
+                let mut minimized_logged = false;
+                while !core.exiting.load(Ordering::SeqCst) {
+                    let m = core.vision.refresh_window();
+                    if m.width <= 0 || m.height <= 0 {
+                        if !minimized_logged {
+                            core.log("检测到游戏窗口最小化，已暂停检测，等待窗口恢复...");
+                            minimized_logged = true;
+                        }
+                        std::thread::sleep(Duration::from_millis(1000));
+                        continue;
+                    }
+                    if minimized_logged {
+                        core.log("游戏窗口已恢复，继续检测弹窗。");
+                        minimized_logged = false;
+                    }
+                    if core.vision.find_popup_exclamation(0.7).is_some() {
+                        core.log("检测到弹窗（加时/AFK），正在处理...");
+                        let enable_jiashi = core.config.lock().unwrap().global_settings.enable_jiashi;
+                        let (x, y) = if enable_jiashi {
+                            core.log("已自动点击'是'。");
+                            core.vision.release_pos()
+                        } else {
+                            core.log("已自动点击'否'。");
+                            core.vision.no_pos()
+                        };
+                        let off = core.vision.metrics();
+                        input::click_at(off.offset_x + x, off.offset_y + y);
+                        std::thread::sleep(Duration::from_millis(1000));
+                    }
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+                core.log("弹窗处理服务已停止。");
+            });
+        }
+
+        // fishing worker (OCR warm-up at startup, then waits for first resume)
+        {
+            let core = self.clone();
+            std::thread::spawn(move || {
+                core.log("启动预热中...");
+                match core.ocr.warm_up() {
+                    Ok(()) => {
+                        core.log("启动预热完成！开钓！！！");
+                    }
+                    Err(e) => {
+                        core.log(format!("启动预热：同步渔获 OCR 预热失败: {e}"));
+                        core.log("启动预热未完全完成：未预热的 OCR 会在首次使用时按需初始化");
+                    }
+                }
+                crate::worker::run_worker_loop(core.clone());
+                core.log("自动化钓鱼已停止。");
+            });
+        }
+
+        // global keyboard & mouse hooks
+        let core = self.clone();
+        let cfg_fn = {
+            let core = core.clone();
+            Arc::new(move || core.hotkey_config()) as Arc<dyn Fn() -> HotkeyConfig + Send + Sync>
+        };
+        let emit_fn = {
+            let core = core.clone();
+            Arc::new(move |ev: InputEvent| core.handle_input_event(ev))
+                as Arc<dyn Fn(InputEvent) + Send + Sync>
+        };
+        input::start_hooks(cfg_fn, emit_fn.clone());
+        input::start_gamepad(self.gamepad.clone(), emit_fn);
+        self.sync_gamepad();
+    }
+
+    pub fn shutdown(&self) {
+        self.exiting.store(true, Ordering::SeqCst);
+        self.running.store(false, Ordering::SeqCst);
+        self.paused.store(true, Ordering::SeqCst);
+        input::mouse_up_left();
+    }
+}
