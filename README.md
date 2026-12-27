@@ -2,6 +2,8 @@
 
 Windows 桌面辅助钓鱼工具（PySide6 + qfluentwidgets），单窗口三栏界面 + 置顶悬浮窗。
 
+![AnimalsFish 界面预览](docs/screenshot.png)
+
 - 版本号：`src/_version.py` → `__version__ = '0.1.0'`
 - 用户配置目录：`%APPDATA%\AnimalsFish`（首次启动自动创建，不会读取其它目录）
 - 界面：浅色 / 深色 / 跟随系统三套主题，液态玻璃质感控件，微软雅黑 UI 字体，固定窗口 1320×800
