@@ -1,7 +1,10 @@
+use flate2::write::ZlibEncoder;
+use flate2::Compression;
 use std::collections::hash_map::DefaultHasher;
 use std::env;
 use std::fs;
 use std::hash::{Hash, Hasher};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -63,12 +66,27 @@ fn generate_embedded_resources() {
         .unwrap_or(0);
     let build_id = format!("{:016x}-{}", hasher.finish(), now);
 
+    let cache_dir = out_dir.join("embedded");
+    let _ = fs::remove_dir_all(&cache_dir);
+    fs::create_dir_all(&cache_dir).unwrap();
+
     let mut code = String::new();
-    code.push_str("pub static EMBEDDED_RESOURCES: &[(&str, &[u8])] = &[\n");
-    for (rel, path) in &entries {
+    code.push_str("pub static EMBEDDED_RESOURCES: &[(&str, usize, &[u8])] = &[\n");
+    for (idx, (rel, path)) in entries.iter().enumerate() {
+        let raw = fs::read(path).unwrap_or_default();
+        let original_len = raw.len();
+        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::best());
+        encoder.write_all(&raw).unwrap();
+        let packed = encoder.finish().unwrap();
+        let cache_file = cache_dir.join(format!("{idx:03}.deflate"));
+        fs::write(&cache_file, &packed).unwrap();
+
         let rel_escaped = rel.replace('\\', "/");
-        let abs = path.to_string_lossy().replace('\\', "/");
-        code.push_str(&format!("    ({:?}, include_bytes!({:?})),\n", rel_escaped, abs));
+        let abs = cache_file.to_string_lossy().replace('\\', "/");
+        code.push_str(&format!(
+            "    ({:?}, {}usize, include_bytes!({:?})),\n",
+            rel_escaped, original_len, abs
+        ));
     }
     code.push_str("];\n");
     code.push_str(&format!("pub const BUILD_ID: &str = {:?};\n", build_id));

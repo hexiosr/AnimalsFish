@@ -70,6 +70,7 @@ dependencies = [
 name = "animalsfish"
 version = "1.0.0"
 dependencies = [
+ "flate2",
  "gilrs",
  "image",
  "once_cell",
