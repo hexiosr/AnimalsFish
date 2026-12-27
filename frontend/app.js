@@ -497,7 +497,6 @@ function openPresetDropdown() {
       value: key,
       label: p.display_name,
       hint,
-      tip: idx < 9 ? `快捷键：${modifier}+${idx + 1}` : '',
       selected: key === cfg.current_preset,
     };
   });
