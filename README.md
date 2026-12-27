@@ -8,3 +8,4 @@
 ## 说明
 
 - 用户配置目录：`%APPDATA%\AnimalsFishRust`
+- 精简了大部分功能，只保留基础的
