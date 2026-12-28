@@ -49,24 +49,111 @@ pub fn local_date_key() -> String {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
-pub struct DailyCatches {
-    pub date: String,
+pub struct CatchDay {
+    #[serde(default)]
     pub counts: BTreeMap<String, u32>,
+    #[serde(default)]
+    pub qualities: BTreeMap<String, BTreeMap<String, u32>>,
+    /// 当天每条鱼的最大重量（kg）
+    #[serde(default)]
+    pub max_weights: BTreeMap<String, f64>,
 }
 
-impl DailyCatches {
-    pub fn load_today() -> Self {
-        let today = local_date_key();
-        let mut daily = fs::read_to_string(daily_catches_path())
-            .ok()
-            .and_then(|text| serde_json::from_str::<DailyCatches>(&text).ok())
-            .unwrap_or_default();
-        if daily.date != today {
-            daily.date = today;
-            daily.counts.clear();
-            daily.save();
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+pub struct CatchHistory {
+    #[serde(default)]
+    pub days: BTreeMap<String, CatchDay>,
+    /// 每条鱼历史最大重量（kg）
+    #[serde(default)]
+    pub max_weights: BTreeMap<String, f64>,
+    /// 手动调整过的品质集合；不存在时默认使用自动记录到的品质
+    #[serde(default)]
+    pub selected_qualities: BTreeMap<String, Vec<String>>,
+}
+
+#[derive(Clone, Debug, Serialize, Default)]
+pub struct CatchHistoryView {
+    pub today: String,
+    pub days: BTreeMap<String, CatchDay>,
+    pub max_weights: BTreeMap<String, f64>,
+    pub selected_qualities: BTreeMap<String, Vec<String>>,
+}
+
+pub const QUALITY_ORDER: [&str; 5] = ["标准", "非凡", "稀有", "史诗", "传奇"];
+
+fn sort_quality_list(list: &mut Vec<String>) {
+    list.retain(|q| QUALITY_ORDER.contains(&q.as_str()));
+    list.sort_by_key(|q| QUALITY_ORDER.iter().position(|x| x == q).unwrap_or(99));
+    list.dedup();
+}
+
+pub fn normalize_quality(raw: &str) -> Option<&'static str> {
+    match raw.trim() {
+        "标准" | "標準" => Some("标准"),
+        "非凡" => Some("非凡"),
+        "稀有" | "稀少" => Some("稀有"),
+        "史诗" | "史詩" => Some("史诗"),
+        "传奇" | "傳奇" | "传说" | "傳說" => Some("传奇"),
+        _ => None,
+    }
+}
+
+impl CatchHistory {
+    pub fn load() -> Self {
+        let Ok(text) = fs::read_to_string(daily_catches_path()) else {
+            return Self::default();
+        };
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+            return Self::default();
+        };
+        if let Some(days) = value.get("days").and_then(|v| v.as_object()) {
+            let mut history = Self::default();
+            for (date, day_value) in days {
+                if let Ok(day) = serde_json::from_value::<CatchDay>(day_value.clone()) {
+                    if !day.counts.is_empty() || !day.qualities.is_empty() {
+                        history.days.insert(date.clone(), day);
+                    }
+                }
+            }
+            if let Some(mw) = value.get("max_weights") {
+                if let Ok(map) = serde_json::from_value::<BTreeMap<String, f64>>(mw.clone()) {
+                    history.max_weights = map;
+                }
+            }
+            if let Some(sq) = value.get("selected_qualities") {
+                if let Ok(map) = serde_json::from_value::<BTreeMap<String, Vec<String>>>(sq.clone()) {
+                    history.selected_qualities = map
+                        .into_iter()
+                        .map(|(k, mut v)| {
+                            sort_quality_list(&mut v);
+                            (k, v)
+                        })
+                        .collect();
+                }
+            }
+            return history;
         }
-        daily
+        // 兼容旧版仅保存当天 { date, counts } 的文件格式，并迁移为按日期历史。
+        if let Some(date) = value.get("date").and_then(|v| v.as_str()) {
+            if let Ok(counts) = serde_json::from_value::<BTreeMap<String, u32>>(
+                value.get("counts").cloned().unwrap_or(serde_json::Value::Null),
+            ) {
+                if !counts.is_empty() {
+                    let mut history = Self::default();
+                    history.days.insert(
+                        date.trim().to_string(),
+                        CatchDay {
+                            counts,
+                            qualities: BTreeMap::new(),
+                            max_weights: BTreeMap::new(),
+                        },
+                    );
+                    history.save();
+                    return history;
+                }
+            }
+        }
+        Self::default()
     }
 
     pub fn save(&self) {
@@ -75,25 +162,134 @@ impl DailyCatches {
         }
     }
 
-    pub fn ensure_today(&mut self) {
-        let today = local_date_key();
-        if self.date != today {
-            self.date = today;
-            self.counts.clear();
-            self.save();
-        }
-    }
-
-    pub fn record(&mut self, fish_name: &str) -> bool {
+    pub fn record(&mut self, fish_name: &str, quality: Option<&str>, weight: f64) -> bool {
         let name = fish_name.trim();
         if name.is_empty() {
             return false;
         }
-        self.ensure_today();
-        *self.counts.entry(name.to_string()).or_insert(0) += 1;
+        let today = local_date_key();
+        let normalized_quality = quality.and_then(normalize_quality);
+        {
+            let day = self.days.entry(today.clone()).or_default();
+            *day.counts.entry(name.to_string()).or_insert(0) += 1;
+            if let Some(q) = normalized_quality {
+                *day.qualities
+                    .entry(name.to_string())
+                    .or_default()
+                    .entry(q.to_string())
+                    .or_insert(0) += 1;
+            }
+        }
+        if weight.is_finite() && weight > 0.0 {
+            let rounded = (weight * 100.0).round() / 100.0;
+            {
+                let day = self.days.entry(today).or_default();
+                let day_entry = day.max_weights.entry(name.to_string()).or_insert(0.0);
+                if rounded > *day_entry {
+                    *day_entry = rounded;
+                }
+            }
+            let entry = self.max_weights.entry(name.to_string()).or_insert(0.0);
+            if rounded > *entry {
+                *entry = rounded;
+            }
+        }
+        if let Some(q) = normalized_quality {
+            if let Some(selected) = self.selected_qualities.get_mut(name) {
+                if !selected.iter().any(|x| x == q) {
+                    selected.push(q.to_string());
+                    sort_quality_list(selected);
+                }
+            }
+        }
         self.save();
         true
     }
+
+    pub fn set_selected_qualities(&mut self, fish_name: &str, qualities: &[String]) -> bool {
+        let name = fish_name.trim();
+        if name.is_empty() {
+            return false;
+        }
+        let mut cleaned: Vec<String> = qualities
+            .iter()
+            .filter_map(|q| normalize_quality(q))
+            .map(|q| q.to_string())
+            .collect();
+        sort_quality_list(&mut cleaned);
+        self.selected_qualities.insert(name.to_string(), cleaned);
+        self.save();
+        true
+    }
+
+    pub fn set_max_weight(&mut self, fish_name: &str, weight: f64) -> bool {
+        let name = fish_name.trim();
+        if name.is_empty() {
+            return false;
+        }
+        if !weight.is_finite() || weight <= 0.0 {
+            self.max_weights.remove(name);
+        } else {
+            let rounded = (weight * 100.0).round() / 100.0;
+            self.max_weights.insert(name.to_string(), rounded);
+        }
+        self.save();
+        true
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+pub struct FishCondition {
+    #[serde(default)]
+    pub time_of_day: Vec<String>,
+    #[serde(default)]
+    pub weather: Vec<String>,
+    #[serde(default)]
+    pub season: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rarity: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+pub struct FishLocationGroup {
+    #[serde(default, deserialize_with = "deserialize_string_or_vec")]
+    pub location: Vec<String>,
+    #[serde(default)]
+    pub conditions: Vec<FishCondition>,
+}
+
+fn deserialize_string_or_vec<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum OneOrMany {
+        One(String),
+        Many(Vec<String>),
+    }
+    Ok(match OneOrMany::deserialize(deserializer)? {
+        OneOrMany::One(s) => {
+            let s = s.trim().to_string();
+            if s.is_empty() { Vec::new() } else { vec![s] }
+        }
+        OneOrMany::Many(v) => v,
+    })
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+pub struct FishCatalogEntry {
+    pub name: String,
+    #[serde(default)]
+    pub name_tw: String,
+    #[serde(rename = "type", default)]
+    pub rod_type: String,
+    #[serde(default)]
+    pub rarity_level: u8,
+    #[serde(default)]
+    pub locations: Vec<FishLocationGroup>,
+    #[serde(default)]
+    pub aliases: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

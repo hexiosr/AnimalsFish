@@ -143,5 +143,9 @@ window.FISH_ICON_MAP = {
   "抱抱蝾": "fish/73.png",
   "抱抱蠑": "fish/73.png",
   "榴莲龟": "fish/74.png",
-  "榴蓮龜": "fish/74.png"
+  "榴蓮龜": "fish/74.png",
+  "流星鱼": "fish-forms/meteor_fish_legendary.webp",
+  "流星魚": "fish-forms/meteor_fish_legendary.webp",
+  "奇虾": "fish-forms/radiodonta_legendary.webp",
+  "奇蝦": "fish-forms/radiodonta_legendary.webp"
 };

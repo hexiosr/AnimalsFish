@@ -2522,12 +2522,57 @@
     "name": "流星鱼",
     "name_tw": "流星魚",
     "type": "路亚重竿",
-    "rarity_level": 4
+    "rarity_level": 4,
+    "locations": [
+      {
+        "location": [
+          "岸边",
+          "河中央"
+        ],
+        "conditions": [
+          {
+            "time_of_day": [
+              "凌晨",
+              "深夜"
+            ],
+            "weather": [
+              "流星雨"
+            ],
+            "season": [
+              "秋季"
+            ],
+            "rarity": "路亚重竿"
+          }
+        ]
+      }
+    ]
   },
   {
     "name": "奇虾",
     "name_tw": "奇蝦",
     "type": "池钓重竿",
-    "rarity_level": 4
+    "rarity_level": 4,
+    "locations": [
+      {
+        "location": [
+          "池塘"
+        ],
+        "conditions": [
+          {
+            "time_of_day": [
+              "凌晨",
+              "深夜"
+            ],
+            "weather": [
+              "流星雨"
+            ],
+            "season": [
+              "秋季"
+            ],
+            "rarity": "池钓重竿"
+          }
+        ]
+      }
+    ]
   }
 ]

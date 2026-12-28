@@ -947,7 +947,9 @@ impl Fisher {
                 Some(data) => match core.ocr.validate_catch_name(&data) {
                     Err(e) => core.log(format!("渔获名称校验失败，已忽略本次识别结果: {e}")),
                     Ok(()) => {
-                        let name = if !data.name.trim().is_empty() {
+                        let name = if !data.canonical_name.trim().is_empty() {
+                            data.canonical_name.trim().to_string()
+                        } else if !data.name.trim().is_empty() {
                             data.name.trim().to_string()
                         } else {
                             data.canonical_name.trim().to_string()
@@ -958,7 +960,7 @@ impl Fisher {
                             format!("{}", data.weight)
                         };
                         core.log(format!("钓到鱼: {name}, 重量: {weight}kg, 品质: {}", data.quality));
-                        core.record_catch(&name);
+                        core.record_catch(&name, Some(&data.quality), data.weight);
                     }
                 },
                 None => core.log("后台渔获识别失败。"),

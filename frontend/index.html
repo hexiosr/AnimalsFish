@@ -135,15 +135,47 @@
             </div>
             <div class="codex-heading">
               <div class="codex-title-line">
-                <h2>今日图鉴</h2>
-                <span class="codex-date" id="codexDate"></span>
+                <h2>图鉴</h2>
+                <span class="codex-mode-pill" id="codexModePill">全部鱼类</span>
               </div>
-              <span class="codex-subtitle">记录今天钓到的每一种鱼与钓获次数</span>
+              <span class="codex-subtitle" id="codexSubtitle">全部鱼类出没条件一览，点击日期可查看当日鱼获</span>
             </div>
           </div>
-          <div class="codex-stats">
-            <div class="codex-stat"><span>今日钓获</span><strong id="codexTotal">0</strong></div>
-            <div class="codex-stat"><span>鱼种数量</span><strong id="codexSpecies">0</strong></div>
+          <div class="codex-header-right">
+            <div class="date-picker-wrap">
+              <button class="codex-date-btn" id="codexDateBtn" type="button" aria-haspopup="dialog" aria-expanded="false">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17"/><path d="M8 14h2M14 14h2M8 17.5h2M14 17.5h2"/></svg>
+                <span id="codexDateBtnText">全部鱼类</span>
+                <svg class="chevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+              </button>
+              <div class="calendar-popover hidden" id="calendarPopover" role="dialog" aria-label="选择日期"></div>
+            </div>
+            <div class="codex-stats">
+              <div class="codex-stat"><span id="codexStat1Label">已收录</span><strong id="codexStat1Value">0/0</strong></div>
+              <div class="codex-stat"><span id="codexStat2Label">品质进度</span><strong id="codexStat2Value">0/0</strong></div>
+            </div>
+          </div>
+        </div>
+        <div class="codex-toolbar">
+          <div class="codex-sort" id="codexSort">
+            <span class="codex-tool-label">排序</span>
+            <button class="codex-tool-btn active" type="button" data-sort="default">默认</button>
+            <button class="codex-tool-btn" type="button" data-sort="name">名称</button>
+            <button class="codex-tool-btn" type="button" data-sort="rarity">稀有度</button>
+          </div>
+          <div class="codex-toolbar-right">
+            <div class="filter-picker-wrap">
+              <button class="codex-tool-btn filter-trigger" id="codexFilterBtn" type="button" aria-haspopup="dialog" aria-expanded="false">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16l-6.2 7.2v5.3l-3.6 1.5v-6.8L4 6z"/></svg>
+                <span>条件筛选</span>
+                <span class="filter-badge hidden" id="codexFilterBadge">0</span>
+              </button>
+              <div class="filter-popover hidden" id="filterPopover" role="dialog" aria-label="条件筛选"></div>
+            </div>
+            <div class="codex-search">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>
+              <input id="codexSearchInput" type="text" placeholder="搜索鱼类、地点或天气..." autocomplete="off" spellcheck="false" />
+            </div>
           </div>
         </div>
         <div class="codex-body" id="codexBody"></div>
@@ -167,6 +199,9 @@
     <div id="dropdown" class="liquid-dropdown hidden"></div>
     <div id="tooltip" class="glass-tooltip hidden"></div>
     <div id="toastStack" class="toast-stack"></div>
+    <div id="codexModal" class="codex-modal hidden" role="presentation">
+      <div class="codex-modal-panel" id="codexModalPanel" role="dialog" aria-modal="true" aria-label="鱼类详情"></div>
+    </div>
 
     <div id="modalBackdrop" class="modal-backdrop hidden">
       <div class="glass modal" id="modal">
@@ -181,6 +216,7 @@
     </div>
   </div>
   <script src="fish-icons.js"></script>
+  <script src="fish-forms.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

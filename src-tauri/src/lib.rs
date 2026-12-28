@@ -7,7 +7,7 @@ mod vision;
 mod worker;
 
 use core::AppCore;
-use model::{ConfigData, DailyCatches, GlobalSettings, Preset};
+use model::{CatchHistoryView, ConfigData, FishCatalogEntry, GlobalSettings, Preset};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
@@ -23,7 +23,8 @@ struct Bootstrap {
     data_dir: String,
     version: String,
     fish_rarities: HashMap<String, u8>,
-    daily_catches: DailyCatches,
+    fish_catalog: Vec<FishCatalogEntry>,
+    catch_history: CatchHistoryView,
 }
 
 #[tauri::command]
@@ -38,13 +39,36 @@ fn get_bootstrap(state: State<'_, Arc<AppCore>>) -> Bootstrap {
         data_dir: model::data_dir().to_string_lossy().to_string(),
         version: env!("CARGO_PKG_VERSION").to_string(),
         fish_rarities: state.ocr.fish_rarities(),
-        daily_catches: state.daily_catches_snapshot(),
+        fish_catalog: state.ocr.fish_catalog(),
+        catch_history: state.catch_history_snapshot(),
     }
 }
 
 #[tauri::command]
-fn get_daily_catches(state: State<'_, Arc<AppCore>>) -> DailyCatches {
-    state.daily_catches_snapshot()
+fn get_catch_history(state: State<'_, Arc<AppCore>>) -> CatchHistoryView {
+    state.catch_history_snapshot()
+}
+
+#[tauri::command]
+fn set_fish_qualities(
+    state: State<'_, Arc<AppCore>>,
+    fish_name: String,
+    qualities: Vec<String>,
+) -> Result<CatchHistoryView, String> {
+    state
+        .set_fish_qualities(&fish_name, &qualities)
+        .ok_or_else(|| "保存品质失败".to_string())
+}
+
+#[tauri::command]
+fn set_fish_max_weight(
+    state: State<'_, Arc<AppCore>>,
+    fish_name: String,
+    weight: f64,
+) -> Result<CatchHistoryView, String> {
+    state
+        .set_fish_max_weight(&fish_name, weight)
+        .ok_or_else(|| "保存最大重量失败".to_string())
 }
 
 #[tauri::command]
@@ -343,7 +367,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_bootstrap,
-            get_daily_catches,
+            get_catch_history,
+            set_fish_qualities,
+            set_fish_max_weight,
             save_preset,
             reset_preset_defaults,
             switch_preset,

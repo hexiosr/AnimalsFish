@@ -1,5 +1,5 @@
 use crate::input::{self, GamepadCfg, GamepadShared, HotkeyConfig, InputEvent};
-use crate::model::{ConfigData, DailyCatches};
+use crate::model::{CatchHistory, CatchHistoryView, ConfigData, local_date_key};
 use crate::ocr::OcrEngine;
 use crate::vision::{self, Vision};
 use serde_json::json;
@@ -22,7 +22,7 @@ pub struct AppCore {
     pub gamepad: Arc<GamepadShared>,
     pub debug_last: Mutex<Option<String>>,
     pub gamepad_capture: AtomicBool,
-    pub daily_catches: Mutex<DailyCatches>,
+    pub catch_history: Mutex<CatchHistory>,
 }
 
 impl AppCore {
@@ -53,25 +53,57 @@ impl AppCore {
             gamepad,
             debug_last: Mutex::new(None),
             gamepad_capture: AtomicBool::new(false),
-            daily_catches: Mutex::new(DailyCatches::load_today()),
+            catch_history: Mutex::new(CatchHistory::load()),
         })
     }
 
-    pub fn record_catch(&self, fish_name: &str) {
-        let payload = {
-            let mut daily = self.daily_catches.lock().unwrap();
-            if !daily.record(fish_name) {
-                return;
-            }
-            daily.clone()
-        };
-        let _ = self.app.emit("daily-catches", payload);
+    fn history_view(history: &CatchHistory) -> CatchHistoryView {
+        CatchHistoryView {
+            today: local_date_key(),
+            days: history.days.clone(),
+            max_weights: history.max_weights.clone(),
+            selected_qualities: history.selected_qualities.clone(),
+        }
     }
 
-    pub fn daily_catches_snapshot(&self) -> DailyCatches {
-        let mut daily = self.daily_catches.lock().unwrap();
-        daily.ensure_today();
-        daily.clone()
+    pub fn record_catch(&self, fish_name: &str, quality: Option<&str>, weight: f64) {
+        let payload = {
+            let mut history = self.catch_history.lock().unwrap();
+            if !history.record(fish_name, quality, weight) {
+                return;
+            }
+            Self::history_view(&history)
+        };
+        let _ = self.app.emit("catch-history", payload);
+    }
+
+    pub fn set_fish_qualities(&self, fish_name: &str, qualities: &[String]) -> Option<CatchHistoryView> {
+        let payload = {
+            let mut history = self.catch_history.lock().unwrap();
+            if !history.set_selected_qualities(fish_name, qualities) {
+                return None;
+            }
+            Self::history_view(&history)
+        };
+        let _ = self.app.emit("catch-history", payload.clone());
+        Some(payload)
+    }
+
+    pub fn set_fish_max_weight(&self, fish_name: &str, weight: f64) -> Option<CatchHistoryView> {
+        let payload = {
+            let mut history = self.catch_history.lock().unwrap();
+            if !history.set_max_weight(fish_name, weight) {
+                return None;
+            }
+            Self::history_view(&history)
+        };
+        let _ = self.app.emit("catch-history", payload.clone());
+        Some(payload)
+    }
+
+    pub fn catch_history_snapshot(&self) -> CatchHistoryView {
+        let history = self.catch_history.lock().unwrap();
+        Self::history_view(&history)
     }
 
     pub fn log(&self, msg: impl Into<String>) {

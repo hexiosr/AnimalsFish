@@ -1,4 +1,5 @@
 use image::RgbImage;
+use crate::model::FishCatalogEntry;
 use rapidocr_core::{
     config::PipelineConfig,
     model::{model_set_by_name, ModelCache, ModelDownloadMode, DEFAULT_MODEL_SET_NAME},
@@ -27,6 +28,7 @@ pub struct OcrEngine {
     variant_map: HashMap<String, String>,
     alias_map: HashMap<String, String>,
     fish_rarities: HashMap<String, u8>,
+    fish_catalog: Vec<FishCatalogEntry>,
     corrections: HashMap<String, String>,
 }
 
@@ -64,6 +66,8 @@ impl OcrEngine {
         let mut variant_map: HashMap<String, String> = HashMap::new();
         let mut alias_map: HashMap<String, String> = HashMap::new();
         let mut fish_rarities: HashMap<String, u8> = HashMap::new();
+        let mut fish_catalog: Vec<FishCatalogEntry> = Vec::new();
+        let mut hidden_aliases: HashMap<String, Vec<String>> = HashMap::new();
         if let Ok(txt) = std::fs::read_to_string(resource_root.join("fish.json")) {
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(&txt) {
                 if let Some(arr) = v.as_array() {
@@ -79,6 +83,17 @@ impl OcrEngine {
                             .and_then(|x| x.as_u64())
                             .unwrap_or(1)
                             .clamp(1, 6) as u8;
+                        let visible = item.get("show_in_pokedex").and_then(|x| x.as_bool()).unwrap_or(true);
+                        if !visible {
+                            if !alias.is_empty() {
+                                hidden_aliases.entry(resolved.clone()).or_default().push(name.to_string());
+                            }
+                        } else if let Ok(mut entry) = serde_json::from_value::<FishCatalogEntry>(item.clone()) {
+                            entry.name = name.to_string();
+                            entry.name_tw = entry.name_tw.trim().to_string();
+                            entry.rarity_level = rarity;
+                            fish_catalog.push(entry);
+                        }
                         fish_rarities.insert(name.to_string(), rarity);
                         fish_rarities.insert(resolved.clone(), rarity);
                         if resolved != name {
@@ -99,6 +114,11 @@ impl OcrEngine {
                         }
                     }
                 }
+            }
+        }
+        for entry in &mut fish_catalog {
+            if let Some(aliases) = hidden_aliases.get(&entry.name) {
+                entry.aliases = aliases.clone();
             }
         }
         let mut corrections = HashMap::new();
@@ -122,12 +142,17 @@ impl OcrEngine {
             variant_map,
             alias_map,
             fish_rarities,
+            fish_catalog,
             corrections,
         }
     }
 
     pub fn fish_rarities(&self) -> HashMap<String, u8> {
         self.fish_rarities.clone()
+    }
+
+    pub fn fish_catalog(&self) -> Vec<FishCatalogEntry> {
+        self.fish_catalog.clone()
     }
 
     pub fn ensure_engine(&self) -> Result<(), String> {
