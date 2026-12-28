@@ -1295,7 +1295,7 @@ function renderCodexModal() {
       </button>
     </div>` : '';
   const weatherHtml = weathers.length
-    ? weathers.map((w) => `<span class="modal-weather-icon" aria-label="${escapeHtml(w)}">${WEATHER_SVGS[w] || ''}</span>`).join('')
+    ? weathers.map((w) => `<span class="modal-weather-icon" title="${escapeHtml(w)}" aria-label="${escapeHtml(w)}">${WEATHER_SVGS[w] || ''}</span>`).join('')
     : `<span class="modal-cond-value">未知</span>`;
   const locHtml = locs.length
     ? locs.map((loc) => `<span class="modal-loc-chip">${CODEX_LOC_SVG}<span>${escapeHtml(loc)}</span></span>`).join('')
@@ -1354,7 +1354,7 @@ function renderCodexModal() {
     </div>
     <div class="modal-section modal-weight-row">
       <label class="modal-weight-label" for="codexMaxWeight">最大重量</label>
-      <input class="modal-weight-input" id="codexMaxWeight" type="text" inputmode="decimal" value="${escapeHtml(formatWeight(maxWeight))}" ${isDayView ? 'readonly' : ''} aria-label="最大重量（kg）" />
+      <input class="modal-weight-input" id="codexMaxWeight" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="${escapeHtml(formatWeight(maxWeight))}" ${isDayView ? 'readonly' : ''} aria-label="最大重量（kg）" />
       <span class="modal-weight-unit">kg</span>
     </div>`;
 }
@@ -1447,7 +1447,6 @@ async function saveCodexModalWeight(raw) {
     const history = await call('set_fish_max_weight', { fishName, weight: num });
     applyCatchHistory(history);
     renderCodexModal();
-    toast(num > 0 ? `已保存最大重量 ${formatWeight(num)} kg` : '已清空最大重量', num > 0 ? 'success' : 'info', 1600);
   } catch (e) {
     toast(`保存最大重量失败：${errMsg(e)}`, 'error');
     renderCodexModal();
