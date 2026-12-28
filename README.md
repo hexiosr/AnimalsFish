@@ -1,6 +1,6 @@
 # AnimalsFish
 
-- Windows辅助钓鱼工具（Rust 重写版，Tauri v2 + 静态 Web 前端）。
+- Windows辅助派对钓鱼工具（Rust 重写版，Tauri v2 + 静态 Web 前端）。
 - 原理逆向来的，感谢原版软件提供的思路，仅供学习技术交流。
 
 ![AnimalsFish 界面预览](docs/screenshot.png)
