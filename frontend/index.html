@@ -130,8 +130,16 @@
       <section class="glass card codex-card">
         <div class="codex-header">
           <div class="codex-title-wrap">
-            <h2>今日图鉴</h2>
-            <span class="codex-date" id="codexDate"></span>
+            <div class="codex-emblem" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 12c-2.2-3.4-5.6-5.2-9.5-5.2-3.2 0-5.8 1.6-7.8 5.2 2 3.6 4.6 5.2 7.8 5.2 3.9 0 7.3-1.8 9.5-5.2z"/><path d="M3.2 12L1 8.6v6.8L3.2 12z"/><circle cx="16.2" cy="11" r=".8" fill="currentColor" stroke="none"/></svg>
+            </div>
+            <div class="codex-heading">
+              <div class="codex-title-line">
+                <h2>今日图鉴</h2>
+                <span class="codex-date" id="codexDate"></span>
+              </div>
+              <span class="codex-subtitle">记录今天钓到的每一种鱼与钓获次数</span>
+            </div>
           </div>
           <div class="codex-stats">
             <div class="codex-stat"><span>今日钓获</span><strong id="codexTotal">0</strong></div>
@@ -172,6 +180,7 @@
       </div>
     </div>
   </div>
+  <script src="fish-icons.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

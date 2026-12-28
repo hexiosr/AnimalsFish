@@ -17,6 +17,7 @@ struct Fisher {
     state: State,
     waiting_bait: Option<i32>,
     last_reel_success: Option<String>,
+    cast_no_effect_streak: u32,
 }
 
 pub fn run_worker_loop(core: Arc<AppCore>) {
@@ -25,6 +26,7 @@ pub fn run_worker_loop(core: Arc<AppCore>) {
         state: State::FindingPrompt,
         waiting_bait: None,
         last_reel_success: None,
+        cast_no_effect_streak: 0,
     };
     // Wait until the user resumes for the first time (and keep waiting while paused).
     while !f.core.exiting.load(Ordering::SeqCst) {
@@ -72,6 +74,7 @@ impl Fisher {
     fn reset_cycle(&mut self) {
         self.waiting_bait = None;
         self.state = State::FindingPrompt;
+        self.cast_no_effect_streak = 0;
     }
 
     fn current_preset(&self) -> Option<crate::model::Preset> {
@@ -318,15 +321,16 @@ impl Fisher {
         None
     }
 
-    fn verify_cast_success(&mut self, key: &str, found_region: &str, initial_bait: i32) -> (bool, bool) {
+    fn verify_cast_success(&mut self, key: &str, found_region: &str, initial_bait: i32) -> (bool, bool, bool) {
         let mut start = Instant::now();
         let timeout = 5.0f64;
         let mut checks = 0;
         let mut cast_icon_ever_gone = false;
+        let mut next_bucket_check = 0.5f64;
         self.core.log("[诊断] 开始抛竿验证，超时时间: 5秒");
         while start.elapsed().as_secs_f64() < timeout {
             if !self.core.is_active() {
-                return (false, cast_icon_ever_gone);
+                return (false, cast_icon_ever_gone, false);
             }
             if self.handle_runtime_popup("抛竿验证", 0.8) {
                 start = Instant::now();
@@ -342,13 +346,23 @@ impl Fisher {
                 self.waiting_bait = Some(initial_bait);
                 self.core.log("已抛竿, 进入等待咬钩状态。");
                 self.core.set_status("等待咬钩");
-                return (true, cast_icon_ever_gone);
+                return (true, cast_icon_ever_gone, false);
+            }
+            let elapsed = start.elapsed().as_secs_f64();
+            if !cast_gone && elapsed >= next_bucket_check {
+                next_bucket_check = elapsed + 2.0;
+                if self.detect_bucket_full() {
+                    return (false, cast_icon_ever_gone, true);
+                }
+                if !self.core.is_active() {
+                    return (false, cast_icon_ever_gone, false);
+                }
             }
             self.msleep(200);
         }
         let elapsed = start.elapsed().as_secs_f64();
         self.core.log(format!("[诊断] 抛竿验证超时。检测次数: {checks}, 耗时: {elapsed:.2}秒"));
-        (false, cast_icon_ever_gone)
+        (false, cast_icon_ever_gone, false)
     }
 
     fn handle_cast_verification_timeout(&mut self, mut initial_bait: Option<i32>, cast_icon_ever_gone: bool) -> bool {
@@ -379,16 +393,43 @@ impl Fisher {
         if !cast_icon_ever_gone {
             let bait = self.read_stable_bait(initial_bait, 3, 20, 2);
             if bait == Some(0) {
+                self.cast_no_effect_streak = 0;
                 self.core.log("鱼饵用完了。");
                 self.pause_with("没有鱼饵了");
-            } else {
-                self.core.log("检测到鱼桶已满（抛竿图标未消失）。");
+            } else if self.detect_bucket_full() {
+                self.cast_no_effect_streak = 0;
+                self.core.log("检测到游戏提示：鱼桶满了，无法钓鱼。");
                 self.pause_with("鱼桶已满");
+            } else {
+                self.cast_no_effect_streak = self.cast_no_effect_streak.saturating_add(1);
+                if self.cast_no_effect_streak >= 3 {
+                    self.core.log("连续 3 次抛竿未生效，请检查鱼桶是否已满、鱼饵或游戏状态。");
+                    self.cast_no_effect_streak = 0;
+                    self.pause_with("连续抛竿未生效");
+                } else {
+                    self.core.log(format!(
+                        "未检测到“鱼桶满了，无法钓鱼”提示，抛竿未生效（第 {}/3 次），将重新尝试。",
+                        self.cast_no_effect_streak
+                    ));
+                }
             }
             false
         } else {
             self.core.log("抛竿验证超时，将重新尝试。");
             false
+        }
+    }
+
+    fn detect_bucket_full(&self) -> bool {
+        let Some(img) = self.core.vision.full_screenshot() else {
+            return false;
+        };
+        match self.core.ocr.detect_bucket_full(&img) {
+            Ok(hit) => hit,
+            Err(e) => {
+                self.core.log(format!("[诊断] 检查“鱼桶满了，无法钓鱼”提示失败: {e}"));
+                false
+            }
         }
     }
 
@@ -432,9 +473,16 @@ impl Fisher {
                 if !self.sleep_interruptible(1.0) {
                     return false;
                 }
-                let (success, gone) = self.verify_cast_success(key, found_region, initial_bait);
+                let (success, gone, bucket_full) = self.verify_cast_success(key, found_region, initial_bait);
                 if success {
+                    self.cast_no_effect_streak = 0;
                     return true;
+                }
+                if bucket_full {
+                    self.cast_no_effect_streak = 0;
+                    self.core.log("检测到游戏提示：鱼桶满了，无法钓鱼。");
+                    self.pause_with("鱼桶已满");
+                    return false;
                 }
                 return self.handle_cast_verification_timeout(Some(initial_bait), gone);
             }

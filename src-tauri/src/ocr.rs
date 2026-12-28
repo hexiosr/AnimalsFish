@@ -353,6 +353,41 @@ impl OcrEngine {
         }
         None
     }
+
+    /// 检查画面中是否出现游戏原生的满桶提示“鱼桶满了，无法钓鱼”。
+    pub fn detect_bucket_full(&self, img: &RgbImage) -> Result<bool, String> {
+        self.ensure_engine()?;
+        let mut guard = self.engine.lock().unwrap();
+        let Some(ocr) = guard.as_mut() else {
+            return Ok(false);
+        };
+        let res = ocr.run_image(img).map_err(|e| format!("OCR 识别失败: {e}"))?;
+        let text: String = res.lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("");
+        Ok(is_bucket_full_text(&text))
+    }
+}
+
+fn is_bucket_full_text(text: &str) -> bool {
+    let normalized: String = text
+        .chars()
+        .filter(|c| {
+            !c.is_whitespace()
+                && !matches!(
+                    c,
+                    '，' | ',' | '。' | '.' | '！' | '!' | '：' | ':' | '；' | ';' | '、' | '"' | '“' | '”' | '…' | '—' | '-'
+                )
+        })
+        .map(|c| match c {
+            '魚' => '鱼',
+            '滿' => '满',
+            '無' => '无',
+            '釣' => '钓',
+            _ => c,
+        })
+        .collect();
+    normalized.contains("鱼桶满")
+        || (normalized.contains("鱼桶") && normalized.contains("无法钓"))
+        || (normalized.contains("满") && normalized.contains("无法钓"))
 }
 
 fn similarity(a: &str, b: &str) -> f64 {
@@ -373,4 +408,19 @@ fn similarity(a: &str, b: &str) -> f64 {
     }
     let dist = prev[bv.len()];
     1.0 - dist as f64 / max_len as f64
+}
+#[cfg(test)]
+mod bucket_full_tests {
+    use super::is_bucket_full_text;
+
+    #[test]
+    fn detects_bucket_full_message() {
+        assert!(is_bucket_full_text("鱼桶满了，无法钓鱼"));
+        assert!(is_bucket_full_text("魚桶滿了，無法釣魚"));
+        assert!(is_bucket_full_text("提示：鱼桶满了 无法钓鱼"));
+        assert!(is_bucket_full_text("鱼桶 满了\n无法钓"));
+        assert!(!is_bucket_full_text("鱼饵 3"));
+        assert!(!is_bucket_full_text("当前无法钓鱼"));
+        assert!(!is_bucket_full_text("钓到鱼: 辐射鲈"));
+    }
 }

@@ -875,17 +875,22 @@ function renderCodex() {
     return;
   }
 
+  const iconMap = window.FISH_ICON_MAP || {};
   body.innerHTML = entries.map(([name, count]) => {
     const level = Math.max(1, Math.min(6, Number(state.fishRarities?.[name] || 0)));
     const label = RARITY_LABELS[level] || '鱼类';
-    return `<div class="codex-item codex-r${level}">
-      <div class="codex-fish-icon">${ICONS.fish}</div>
+    const iconPath = iconMap[name] || iconMap[String(name).trim()];
+    const art = iconPath
+      ? `<div class="codex-art"><img src="${escapeHtml(iconPath)}" alt="${escapeHtml(name)}" draggable="false" onerror="this.parentElement.classList.add('no-icon');this.remove()">${ICONS.fish}</div>`
+      : `<div class="codex-art no-icon">${ICONS.fish}</div>`;
+    return `<article class="codex-item codex-r${level}">
+      ${art}
       <div class="codex-info">
         <div class="codex-name" title="${escapeHtml(name)}">${escapeHtml(name)}</div>
         <div class="codex-rarity">${label}</div>
       </div>
       <div class="codex-count"><strong>${count}</strong><span>次</span></div>
-    </div>`;
+    </article>`;
   }).join('');
 }
 
@@ -894,6 +899,7 @@ async function switchPage(page, refresh = true) {
   state.page = target;
   $('controlPage')?.classList.toggle('hidden', target !== 'control');
   $('codexPage')?.classList.toggle('hidden', target !== 'codex');
+  $('banner')?.classList.toggle('hidden', target === 'codex');
   document.querySelectorAll('#pageTabs .titlebar-tab').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.page === target);
   });
