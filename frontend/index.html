@@ -23,6 +23,10 @@
 
     <header class="titlebar" id="titlebar">
       <div class="titlebar-title">AnimalsFish</div>
+      <nav class="titlebar-tabs" id="pageTabs" aria-label="页面切换">
+        <button class="titlebar-tab active" type="button" data-page="control">钓鱼</button>
+        <button class="titlebar-tab" type="button" data-page="codex">图鉴</button>
+      </nav>
       <div class="titlebar-actions">
         <button class="titlebar-btn pin-btn" id="pinBtn" title="置顶窗口" aria-label="置顶窗口">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6l1 6 3 3v2h-5v6l-2 1-2-1v-6H5v-2l3-3 1-6z"/></svg>
@@ -86,7 +90,7 @@
       </div>
     </section>
 
-    <main class="main-grid">
+    <main class="main-grid" id="controlPage">
       <div class="left-col">
         <section class="glass card fish-card">
           <div class="card-header">
@@ -119,6 +123,22 @@
           </div>
         </div>
         <div class="log-field" id="logField"></div>
+      </section>
+    </main>
+
+    <main class="codex-page hidden" id="codexPage">
+      <section class="glass card codex-card">
+        <div class="codex-header">
+          <div class="codex-title-wrap">
+            <h2>今日图鉴</h2>
+            <span class="codex-date" id="codexDate"></span>
+          </div>
+          <div class="codex-stats">
+            <div class="codex-stat"><span>今日钓获</span><strong id="codexTotal">0</strong></div>
+            <div class="codex-stat"><span>鱼种数量</span><strong id="codexSpecies">0</strong></div>
+          </div>
+        </div>
+        <div class="codex-body" id="codexBody"></div>
       </section>
     </main>
 

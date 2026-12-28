@@ -22,6 +22,80 @@ pub fn config_path() -> PathBuf {
     data_dir().join("config.json")
 }
 
+pub fn daily_catches_path() -> PathBuf {
+    data_dir().join("daily_catches.json")
+}
+
+/// Local date key (UTC+8) in YYYY-MM-DD form, used to reset daily catches.
+pub fn local_date_key() -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let local = secs + 8 * 3600;
+    let days = (local / 86400) as i64;
+    let z = days + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = (z - era * 146097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = y + if m <= 2 { 1 } else { 0 };
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+pub struct DailyCatches {
+    pub date: String,
+    pub counts: BTreeMap<String, u32>,
+}
+
+impl DailyCatches {
+    pub fn load_today() -> Self {
+        let today = local_date_key();
+        let mut daily = fs::read_to_string(daily_catches_path())
+            .ok()
+            .and_then(|text| serde_json::from_str::<DailyCatches>(&text).ok())
+            .unwrap_or_default();
+        if daily.date != today {
+            daily.date = today;
+            daily.counts.clear();
+            daily.save();
+        }
+        daily
+    }
+
+    pub fn save(&self) {
+        if let Ok(text) = serde_json::to_string_pretty(self) {
+            let _ = fs::write(daily_catches_path(), text);
+        }
+    }
+
+    pub fn ensure_today(&mut self) {
+        let today = local_date_key();
+        if self.date != today {
+            self.date = today;
+            self.counts.clear();
+            self.save();
+        }
+    }
+
+    pub fn record(&mut self, fish_name: &str) -> bool {
+        let name = fish_name.trim();
+        if name.is_empty() {
+            return false;
+        }
+        self.ensure_today();
+        *self.counts.entry(name.to_string()).or_insert(0) += 1;
+        self.save();
+        true
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Preset {
     pub template_name: String,

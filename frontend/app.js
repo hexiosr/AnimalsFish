@@ -15,6 +15,7 @@ const ICONS = {
   eye: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.7"/></svg>`,
   sliders: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h13M20 17h0"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="19" cy="17" r="2"/></svg>`,
   reset: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0 2 5.5"/><path d="M20 5v6h-6"/></svg>`,
+  fish: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 12c-2.2-3.4-5.6-5.2-9.5-5.2-3.2 0-5.8 1.6-7.8 5.2 2 3.6 4.6 5.2 7.8 5.2 3.9 0 7.3-1.8 9.5-5.2z"/><path d="M3.2 12L1 8.6v6.8L3.2 12z"/><circle cx="16.2" cy="11" r=".8" fill="currentColor" stroke="none"/></svg>`,
 };
 
 const state = {
@@ -23,6 +24,8 @@ const state = {
   paused: true,
   logs: [],
   fishRarities: {},
+  dailyCatches: { date: '', counts: {} },
+  page: 'control',
   dataDir: '',
   elapsedBeforeMs: 0,
   runStartedAt: null,
@@ -831,6 +834,82 @@ function renderLogs() {
   field.scrollTop = field.scrollHeight;
 }
 
+// ---------- today codex ----------
+const RARITY_LABELS = { 1: '标准', 2: '非凡', 3: '稀有', 4: '史诗', 5: '传说', 6: '传奇' };
+
+function applyDailyCatches(daily) {
+  const counts = daily && typeof daily.counts === 'object' && daily.counts ? daily.counts : {};
+  state.dailyCatches = {
+    date: daily && typeof daily.date === 'string' ? daily.date : '',
+    counts,
+  };
+  if (state.page === 'codex') renderCodex();
+}
+
+function formatDailyDate(dateKey) {
+  const m = String(dateKey || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return dateKey || '';
+  return `${m[1]}年${Number(m[2])}月${Number(m[3])}日`;
+}
+
+function renderCodex() {
+  const body = $('codexBody');
+  if (!body) return;
+  const daily = state.dailyCatches || { date: '', counts: {} };
+  const entries = Object.entries(daily.counts || {})
+    .map(([name, count]) => [name, Number(count) || 0])
+    .filter(([, count]) => count > 0)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-CN'));
+
+  const total = entries.reduce((sum, [, count]) => sum + count, 0);
+  $('codexDate').textContent = formatDailyDate(daily.date);
+  $('codexTotal').textContent = String(total);
+  $('codexSpecies').textContent = String(entries.length);
+
+  if (!entries.length) {
+    body.innerHTML = `<div class="codex-empty">
+      ${ICONS.fish}
+      <strong>今天还没有鱼获</strong>
+      <span>去钓鱼页签开始钓鱼，钓到的鱼会自动记录在这里</span>
+    </div>`;
+    return;
+  }
+
+  body.innerHTML = entries.map(([name, count]) => {
+    const level = Math.max(1, Math.min(6, Number(state.fishRarities?.[name] || 0)));
+    const label = RARITY_LABELS[level] || '鱼类';
+    return `<div class="codex-item codex-r${level}">
+      <div class="codex-fish-icon">${ICONS.fish}</div>
+      <div class="codex-info">
+        <div class="codex-name" title="${escapeHtml(name)}">${escapeHtml(name)}</div>
+        <div class="codex-rarity">${label}</div>
+      </div>
+      <div class="codex-count"><strong>${count}</strong><span>次</span></div>
+    </div>`;
+  }).join('');
+}
+
+async function switchPage(page, refresh = true) {
+  const target = page === 'codex' ? 'codex' : 'control';
+  state.page = target;
+  $('controlPage')?.classList.toggle('hidden', target !== 'control');
+  $('codexPage')?.classList.toggle('hidden', target !== 'codex');
+  document.querySelectorAll('#pageTabs .titlebar-tab').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.page === target);
+  });
+  if (target === 'codex') {
+    renderCodex();
+    if (refresh) {
+      try {
+        const daily = await call('get_daily_catches');
+        applyDailyCatches(daily);
+      } catch (e) {
+        console.error('get_daily_catches failed', e);
+      }
+    }
+  }
+}
+
 // ---------- tooltip ----------
 function hideTooltip() {
   const tip = $('tooltip');
@@ -944,6 +1023,9 @@ function bindStaticEvents() {
   });
   $('minBtn').addEventListener('click', () => call('window_minimize').catch(() => {}));
   $('closeBtn').addEventListener('click', () => call('window_close').catch(() => {}));
+  $('pageTabs')?.querySelectorAll('.titlebar-tab').forEach((btn) => {
+    btn.addEventListener('click', () => switchPage(btn.dataset.page));
+  });
   $('pinBtn').addEventListener('click', async () => {
     const next = !state.config.global_settings.always_on_top;
     try {
@@ -1112,6 +1194,9 @@ async function setupListeners() {
     await listen('gamepad-capture', (event) => {
       onGamepadCaptureEvent(event.payload || {});
     });
+    await listen('daily-catches', (event) => {
+      applyDailyCatches(event.payload || {});
+    });
   } catch (e) {
     console.error('listen failed', e);
   }
@@ -1137,6 +1222,7 @@ async function init() {
   state.dataDir = boot.data_dir || '';
   state.config = boot.config;
   state.fishRarities = boot.fish_rarities || {};
+  applyDailyCatches(boot.daily_catches || {});
   state.logs = Array.isArray(boot.logs) ? boot.logs.slice(-500) : [];
   const footerVersion = $('footerVersion');
   if (footerVersion && boot.version) footerVersion.textContent = `v${boot.version}`;
@@ -1147,6 +1233,8 @@ async function init() {
   renderFish();
   renderGlobal();
   renderLogs();
+  renderCodex();
+  await switchPage('control', false);
   applyStatus(boot.status || '已停止', boot.paused);
   await setupListeners();
 }

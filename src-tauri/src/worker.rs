@@ -910,6 +910,7 @@ impl Fisher {
                             format!("{}", data.weight)
                         };
                         core.log(format!("钓到鱼: {name}, 重量: {weight}kg, 品质: {}", data.quality));
+                        core.record_catch(&name);
                     }
                 },
                 None => core.log("后台渔获识别失败。"),

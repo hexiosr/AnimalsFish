@@ -1,5 +1,5 @@
 use crate::input::{self, GamepadCfg, GamepadShared, HotkeyConfig, InputEvent};
-use crate::model::ConfigData;
+use crate::model::{ConfigData, DailyCatches};
 use crate::ocr::OcrEngine;
 use crate::vision::{self, Vision};
 use serde_json::json;
@@ -22,6 +22,7 @@ pub struct AppCore {
     pub gamepad: Arc<GamepadShared>,
     pub debug_last: Mutex<Option<String>>,
     pub gamepad_capture: AtomicBool,
+    pub daily_catches: Mutex<DailyCatches>,
 }
 
 impl AppCore {
@@ -52,7 +53,25 @@ impl AppCore {
             gamepad,
             debug_last: Mutex::new(None),
             gamepad_capture: AtomicBool::new(false),
+            daily_catches: Mutex::new(DailyCatches::load_today()),
         })
+    }
+
+    pub fn record_catch(&self, fish_name: &str) {
+        let payload = {
+            let mut daily = self.daily_catches.lock().unwrap();
+            if !daily.record(fish_name) {
+                return;
+            }
+            daily.clone()
+        };
+        let _ = self.app.emit("daily-catches", payload);
+    }
+
+    pub fn daily_catches_snapshot(&self) -> DailyCatches {
+        let mut daily = self.daily_catches.lock().unwrap();
+        daily.ensure_today();
+        daily.clone()
     }
 
     pub fn log(&self, msg: impl Into<String>) {

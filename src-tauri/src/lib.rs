@@ -7,7 +7,7 @@ mod vision;
 mod worker;
 
 use core::AppCore;
-use model::{ConfigData, GlobalSettings, Preset};
+use model::{ConfigData, DailyCatches, GlobalSettings, Preset};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
@@ -23,6 +23,7 @@ struct Bootstrap {
     data_dir: String,
     version: String,
     fish_rarities: HashMap<String, u8>,
+    daily_catches: DailyCatches,
 }
 
 #[tauri::command]
@@ -37,7 +38,13 @@ fn get_bootstrap(state: State<'_, Arc<AppCore>>) -> Bootstrap {
         data_dir: model::data_dir().to_string_lossy().to_string(),
         version: env!("CARGO_PKG_VERSION").to_string(),
         fish_rarities: state.ocr.fish_rarities(),
+        daily_catches: state.daily_catches_snapshot(),
     }
+}
+
+#[tauri::command]
+fn get_daily_catches(state: State<'_, Arc<AppCore>>) -> DailyCatches {
+    state.daily_catches_snapshot()
 }
 
 #[tauri::command]
@@ -336,6 +343,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_bootstrap,
+            get_daily_catches,
             save_preset,
             reset_preset_defaults,
             switch_preset,
