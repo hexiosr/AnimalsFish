@@ -265,10 +265,13 @@ impl AppCore {
             None => "已暂停".into(),
         };
         self.set_status(&status);
-        self.log(format!("脚本暂停，原因: {}，状态已重置，已强制松开鼠标。", status));
+        match reason {
+            Some(r) => self.log(format!("脚本已暂停（{r}），状态已重置，已松开鼠标。")),
+            None => self.log("脚本已暂停，状态已重置，已松开鼠标。"),
+        }
     }
 
-    pub fn switch_preset(&self, key: &str, source: &str) -> bool {
+    pub fn switch_preset(&self, key: &str, _source: &str) -> bool {
         let (ok, label) = {
             let mut cfg = self.config.lock().unwrap();
             if !cfg.presets.contains_key(key) {
@@ -282,12 +285,17 @@ impl AppCore {
         if !ok {
             return false;
         }
-        self.log(format!("{source}请求更改预设为: {label}"));
-        if !self.paused.load(Ordering::SeqCst) {
-            self.pause(None);
+        let was_running = !self.paused.load(Ordering::SeqCst);
+        if was_running {
+            self.paused.store(true, Ordering::SeqCst);
+            input::mouse_up_left();
         }
         self.set_status(&format!("预设已切换为 '{label}'，脚本已暂停。"));
-        self.log("请检查配置，然后按快捷键继续。");
+        self.log(if was_running {
+            format!("已切换预设为「{label}」，脚本已暂停。")
+        } else {
+            format!("已切换预设为「{label}」。")
+        });
         self.emit_config();
         true
     }
