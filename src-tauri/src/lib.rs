@@ -491,60 +491,130 @@ fn install_update(
         return Err("更新版本号无效".into());
     }
     let new_exe = updates_dir.join("AnimalsFish-win64.exe");
-    let _ = std::fs::remove_file(&new_exe);
     let total_size = size.unwrap_or(0);
-    let mut curl = Command::new("curl.exe");
-    curl.args(["-L", "--fail", "--silent", "--show-error", "--max-time", "300", "-o"])
+
+    // 大陆网络直连 GitHub Release 可能超时或被重置：先直连，失败后依次尝试备用加速线路。
+    let mut download_urls = vec![url.clone()];
+    for prefix in [
+        "https://ghfast.top/",
+        "https://gh-proxy.com/",
+        "https://ghproxy.net/",
+    ] {
+        download_urls.push(format!("{prefix}{url}"));
+    }
+
+    let mut last_error = String::new();
+    let mut downloaded_ok = false;
+    for (idx, candidate) in download_urls.iter().enumerate() {
+        let _ = std::fs::remove_file(&new_exe);
+        if idx == 0 {
+            state.log("开始下载更新...");
+        } else {
+            state.log(format!("直连下载失败，尝试备用下载线路 {idx}..."));
+        }
+        let mut curl = Command::new("curl.exe");
+        curl.args([
+            "-L",
+            "--fail",
+            "--silent",
+            "--show-error",
+            "--connect-timeout",
+            "15",
+            "--max-time",
+            "900",
+            "--speed-time",
+            "25",
+            "--speed-limit",
+            "1024",
+            "--retry",
+            "1",
+            "--retry-delay",
+            "1",
+            "-o",
+        ])
         .arg(&new_exe)
-        .arg(&url)
+        .arg(candidate)
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
-    if let Some(proxy) = system_proxy() {
-        curl.arg("-x").arg(proxy);
-    }
-    #[cfg(windows)]
-    {
-        curl.creation_flags(CREATE_NO_WINDOW);
-    }
-    let mut child = curl.spawn().map_err(|e| format!("无法启动下载：{e}"))?;
-    let _ = app.emit(
-        "update-progress",
-        serde_json::json!({ "version": safe_version.clone(), "downloaded": 0u64, "total": total_size }),
-    );
-    let mut last_downloaded = 0u64;
-    let mut last_emit = Instant::now();
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) => {
-                let downloaded = std::fs::metadata(&new_exe).map(|m| m.len()).unwrap_or(0);
-                if downloaded != last_downloaded || last_emit.elapsed() >= Duration::from_millis(250) {
-                    let _ = app.emit(
-                        "update-progress",
-                        serde_json::json!({
-                            "version": safe_version.clone(),
-                            "downloaded": downloaded,
-                            "total": total_size,
-                        }),
-                    );
-                    last_downloaded = downloaded;
-                    last_emit = Instant::now();
-                }
-                std::thread::sleep(Duration::from_millis(100));
+        if let Some(proxy) = system_proxy() {
+            curl.arg("-x").arg(proxy);
+        }
+        #[cfg(windows)]
+        {
+            curl.creation_flags(CREATE_NO_WINDOW);
+        }
+        let mut child = match curl.spawn() {
+            Ok(child) => child,
+            Err(e) => {
+                last_error = format!("无法启动下载：{e}");
+                continue;
             }
-            Err(e) => return Err(format!("等待下载完成失败：{e}")),
+        };
+        let _ = app.emit(
+            "update-progress",
+            serde_json::json!({ "version": safe_version.clone(), "downloaded": 0u64, "total": total_size }),
+        );
+        let mut last_downloaded = 0u64;
+        let mut last_emit = Instant::now();
+        let mut wait_failed = false;
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break Some(status),
+                Ok(None) => {
+                    let downloaded = std::fs::metadata(&new_exe).map(|m| m.len()).unwrap_or(0);
+                    if downloaded != last_downloaded || last_emit.elapsed() >= Duration::from_millis(250) {
+                        let _ = app.emit(
+                            "update-progress",
+                            serde_json::json!({
+                                "version": safe_version.clone(),
+                                "downloaded": downloaded,
+                                "total": total_size,
+                            }),
+                        );
+                        last_downloaded = downloaded;
+                        last_emit = Instant::now();
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                Err(e) => {
+                    last_error = format!("等待下载完成失败：{e}");
+                    wait_failed = true;
+                    break None;
+                }
+            }
+        };
+        if wait_failed {
+            let _ = child.kill();
+            continue;
         }
-    };
-    if !status.success() {
-        let mut err = String::new();
-        if let Some(mut stderr) = child.stderr.take() {
-            let _ = stderr.read_to_string(&mut err);
+        let Some(status) = status else { continue };
+        if !status.success() {
+            let mut err = String::new();
+            if let Some(mut stderr) = child.stderr.take() {
+                let _ = stderr.read_to_string(&mut err);
+            }
+            let err = err.trim();
+            if !err.is_empty() {
+                last_error = err.to_string();
+            } else if last_error.is_empty() {
+                last_error = "下载更新失败".into();
+            }
+            continue;
         }
-        let err = err.trim();
-        return Err(if err.is_empty() {
-            "下载更新失败".into()
+        let downloaded = std::fs::metadata(&new_exe).map(|m| m.len()).unwrap_or(0);
+        if downloaded < 1_000_000 {
+            let _ = std::fs::remove_file(&new_exe);
+            last_error = "下载到的更新文件无效".into();
+            continue;
+        }
+        downloaded_ok = true;
+        break;
+    }
+    if !downloaded_ok {
+        return Err(if last_error.is_empty() {
+            "下载更新失败，请检查网络后重试".into()
         } else {
-            format!("下载更新失败：{err}")
+            format!("下载更新失败（已尝试备用线路）：{last_error}")
         });
     }
     let downloaded = std::fs::metadata(&new_exe).map(|m| m.len()).unwrap_or(0);

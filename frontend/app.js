@@ -591,10 +591,12 @@ function openSwitchKeyDropdown() {
 }
 
 // ---------- modal ----------
-function openModal({ title, message = '', input = undefined, placeholder = '', confirmText = '确定', danger = false }) {
+function openModal({ title, message = '', input = undefined, placeholder = '', confirmText = '确定', danger = false, titleClass = '' }) {
   return new Promise((resolve) => {
     ui.modalResolve = resolve;
-    $('modalTitle').textContent = title;
+    const titleEl = $('modalTitle');
+    titleEl.textContent = title;
+    titleEl.className = titleClass;
     const msg = $('modalMessage');
     msg.textContent = message;
     msg.classList.toggle('hidden', !message);
@@ -2247,10 +2249,24 @@ async function promptUpdate(info) {
     toast('该版本暂未提供可下载的 exe 文件', 'error', 2600);
     return false;
   }
-  const note = String(info.notes || '').replace(/\s+/g, ' ').trim().slice(0, 180);
+  const rawNoteLines = String(info.notes || '')
+    .replace(/\r/g, '')
+    .split('\n')
+    .map((line) => line.replace(/^[-*•]\s*/, '').trim())
+    .filter(Boolean)
+    .slice(0, 8);
+  const messageLines = [`当前版本：v${info.current_version}`];
+  if (rawNoteLines.length) {
+    messageLines.push('', '更新内容：');
+    for (const line of rawNoteLines) {
+      messageLines.push(`• ${line.length > 120 ? `${line.slice(0, 120)}…` : line}`);
+    }
+  }
+  messageLines.push('', '是否下载并自动更新？');
   const ok = await openModal({
     title: `发现新版本 v${info.latest_version}`,
-    message: `当前版本 v${info.current_version}。${note ? `${note} ` : ''}是否下载并自动更新？`,
+    titleClass: 'update-modal-title',
+    message: messageLines.join('\n'),
     confirmText: '下载并更新',
   });
   if (!ok) return false;

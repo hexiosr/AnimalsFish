@@ -1721,11 +1721,18 @@ html[data-theme="dark"] .dropdown-item.selected { color: #8bb8ff; background: rg
   font-weight: 700;
   color: var(--text-strong);
 }
+.modal h3.update-modal-title {
+  color: #dc2626;
+}
+html[data-theme="dark"] .modal h3.update-modal-title {
+  color: #f87171;
+}
 .modal-message {
   margin: 0 0 14px;
   font-size: 12px;
   line-height: 1.55;
   color: var(--muted);
+  white-space: pre-line;
 }
 .modal-input {
   width: 100%;
