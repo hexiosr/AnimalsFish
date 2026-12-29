@@ -1726,6 +1726,54 @@ html[data-theme="dark"] .dropdown-item.selected { color: #8bb8ff; background: rg
 .modal-actions .btn { height: 32px; min-width: 68px; }
 
 /* ---------- toasts ---------- */
+/* ---------- update progress ---------- */
+.update-progress {
+  position: fixed;
+  right: 26px;
+  bottom: 58px;
+  z-index: 35000;
+  width: 300px;
+  padding: 12px 14px 11px;
+  border-radius: 16px;
+  background: var(--toast-bg);
+  border: 1px solid var(--tooltip-border);
+  backdrop-filter: blur(22px) saturate(170%);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  box-shadow: 0 14px 34px rgba(30, 41, 59, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  color: var(--text-strong);
+  animation: toastIn 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.update-progress.hidden { display: none; }
+.update-progress-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.update-progress-title { font-size: 12px; font-weight: 700; color: var(--text-strong); }
+.update-progress-percent { font-size: 12px; font-weight: 700; color: var(--blue); font-variant-numeric: tabular-nums; }
+.update-progress-track {
+  position: relative;
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(100, 116, 139, 0.2);
+  border: 1px solid rgba(100, 116, 139, 0.16);
+}
+html[data-theme="dark"] .update-progress-track { background: rgba(148, 163, 184, 0.18); border-color: rgba(148, 163, 184, 0.16); }
+.update-progress-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #3b82f6, #22c55e);
+  box-shadow: 0 0 10px rgba(59, 130, 246, 0.35);
+  transition: width 0.18s ease;
+}
+.update-progress-track.indeterminate .update-progress-fill {
+  width: 35%;
+  animation: updateIndeterminate 1.15s ease-in-out infinite;
+}
+@keyframes updateIndeterminate {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(290%); }
+}
+.update-progress-meta { margin-top: 7px; font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
 .toast-stack {
   position: fixed;
   top: 16px;

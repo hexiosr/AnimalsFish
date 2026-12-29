@@ -2266,6 +2266,43 @@ async function importCodexBackup() {
   }
 }
 
+function formatBytes(bytes) {
+  const n = Number(bytes) || 0;
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  if (n >= 1024) return `${Math.round(n / 1024)} KB`;
+  return `${Math.round(n)} B`;
+}
+
+function hideUpdateProgress() {
+  $('updateProgress')?.classList.add('hidden');
+}
+
+function applyUpdateProgress(payload) {
+  const panel = $('updateProgress');
+  if (!panel) return;
+  const downloaded = Math.max(0, Number(payload.downloaded) || 0);
+  const total = Math.max(0, Number(payload.total) || 0);
+  const pct = total > 0 ? Math.min(100, Math.round((downloaded / total) * 100)) : 0;
+  const title = $('updateProgressTitle');
+  const percent = $('updateProgressPercent');
+  const track = $('updateProgressTrack');
+  const fill = $('updateProgressFill');
+  const meta = $('updateProgressMeta');
+  const version = payload.version || state.updateInfo?.latest_version || '';
+  panel.classList.remove('hidden');
+  if (title) title.textContent = version ? `正在下载更新 v${version}` : '正在下载更新';
+  if (percent) percent.textContent = total > 0 ? `${pct}%` : '';
+  if (track) track.classList.toggle('indeterminate', total <= 0);
+  if (fill && total > 0) fill.style.width = `${pct}%`;
+  if (meta) {
+    meta.textContent = total > 0
+      ? `${formatBytes(downloaded)} / ${formatBytes(total)}`
+      : `已下载 ${formatBytes(downloaded)}`;
+  }
+  const text = $('updateBtnText');
+  if (text) text.textContent = total > 0 ? `更新中 ${pct}%` : '更新中...';
+}
+
 function renderUpdateIndicator() {
   const info = state.updateInfo;
   const btn = $('updateBtn');
@@ -2327,10 +2364,12 @@ async function onUpdateButtonClick() {
   const text = $('updateBtnText');
   btn?.classList.add('updating');
   if (text) text.textContent = '更新中...';
+  applyUpdateProgress({ version: info.latest_version, downloaded: 0, total: Number(info.size || 0) });
   try {
-    await call('install_update', { version: info.latest_version, url: info.download_url });
+    await call('install_update', { version: info.latest_version, url: info.download_url, size: Number(info.size || 0) });
     toast('更新已下载，程序即将重启完成更新', 'success', 2600);
   } catch (e) {
+    hideUpdateProgress();
     btn?.classList.remove('updating');
     renderUpdateIndicator();
     toast(`更新失败：${errMsg(e)}`, 'error', 3600);
@@ -2359,6 +2398,9 @@ async function setupListeners() {
     });
     await listen('catch-history', (event) => {
       applyCatchHistory(event.payload || {});
+    });
+    await listen('update-progress', (event) => {
+      applyUpdateProgress(event.payload || {});
     });
   } catch (e) {
     console.error('listen failed', e);

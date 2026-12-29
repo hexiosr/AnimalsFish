@@ -218,7 +218,7 @@
         </button>
         <span class="footer-sep" aria-hidden="true"></span>
         <button class="footer-update-btn" id="updateBtn" type="button" data-tip="检查 GitHub Release 更新">
-          <span class="footer-version" id="footerVersion">v1.1.0</span>
+          <span class="footer-version" id="footerVersion">v1.1.1</span>
           <span class="footer-update-text" id="updateBtnText">检查更新</span>
           <span class="update-dot hidden" id="updateDot" aria-hidden="true"></span>
         </button>
@@ -231,6 +231,14 @@
     <div id="dropdown" class="liquid-dropdown hidden"></div>
     <div id="tooltip" class="glass-tooltip hidden"></div>
     <div id="toastStack" class="toast-stack"></div>
+    <div id="updateProgress" class="update-progress hidden" role="status" aria-live="polite">
+      <div class="update-progress-head">
+        <span class="update-progress-title" id="updateProgressTitle">正在下载更新</span>
+        <span class="update-progress-percent" id="updateProgressPercent">0%</span>
+      </div>
+      <div class="update-progress-track" id="updateProgressTrack"><div class="update-progress-fill" id="updateProgressFill"></div></div>
+      <div class="update-progress-meta" id="updateProgressMeta">0 MB</div>
+    </div>
     <div id="codexModal" class="codex-modal hidden" role="presentation">
       <div class="codex-modal-panel" id="codexModalPanel" role="dialog" aria-modal="true" aria-label="鱼类详情"></div>
     </div>

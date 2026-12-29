@@ -10,10 +10,12 @@ use core::AppCore;
 use model::{CatchHistory, CatchHistoryView, ConfigData, FishCatalogEntry, GlobalSettings, Preset};
 use serde::Serialize;
 use std::collections::HashMap;
-use std::process::Command;
+use std::io::Read;
+use std::process::{Command, Stdio};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use tauri::{AppHandle, Manager, State, WebviewWindow};
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -42,6 +44,7 @@ struct UpdateInfo {
     notes: String,
     html_url: String,
     download_url: String,
+    size: u64,
 }
 
 #[tauri::command]
@@ -224,6 +227,7 @@ fn check_update() -> Result<UpdateInfo, String> {
     let current_version = env!("CARGO_PKG_VERSION").to_string();
     let has_update = version_tuple(&latest_version) > version_tuple(&current_version);
     let mut download_url = String::new();
+    let mut download_size: u64 = 0;
     if let Some(assets) = value.get("assets").and_then(|v| v.as_array()) {
         for asset in assets {
             let name = asset.get("name").and_then(|v| v.as_str()).unwrap_or("");
@@ -237,11 +241,14 @@ fn check_update() -> Result<UpdateInfo, String> {
             if url.is_empty() {
                 continue;
             }
+            let asset_size = asset.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
             if download_url.is_empty() {
                 download_url = url.to_string();
+                download_size = asset_size;
             }
             if name.to_ascii_lowercase().contains("win64") {
                 download_url = url.to_string();
+                download_size = asset_size;
                 break;
             }
         }
@@ -266,6 +273,7 @@ fn check_update() -> Result<UpdateInfo, String> {
         notes,
         html_url,
         download_url,
+        size: download_size,
     })
 }
 
@@ -275,6 +283,7 @@ fn install_update(
     state: State<'_, Arc<AppCore>>,
     version: String,
     url: String,
+    size: Option<u64>,
 ) -> Result<(), String> {
     if !url.starts_with("https://github.com/hexiosr/AnimalsFish/releases/download/") {
         return Err("更新下载地址无效".into());
@@ -289,12 +298,15 @@ fn install_update(
     if safe_version.is_empty() {
         return Err("更新版本号无效".into());
     }
-    let new_exe = updates_dir.join(format!("AnimalsFish-v{safe_version}-win64.exe"));
+    let new_exe = updates_dir.join("AnimalsFish-win64.exe");
     let _ = std::fs::remove_file(&new_exe);
+    let total_size = size.unwrap_or(0);
     let mut curl = Command::new("curl.exe");
     curl.args(["-L", "--fail", "--silent", "--show-error", "--max-time", "300", "-o"])
         .arg(&new_exe)
-        .arg(&url);
+        .arg(&url)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
     if let Some(proxy) = system_proxy() {
         curl.arg("-x").arg(proxy);
     }
@@ -302,11 +314,56 @@ fn install_update(
     {
         curl.creation_flags(CREATE_NO_WINDOW);
     }
-    let output = curl.output().map_err(|e| format!("无法启动下载：{e}"))?;
-    if !output.status.success() {
-        let err = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(if err.is_empty() { "下载更新失败".into() } else { format!("下载更新失败：{err}") });
+    let mut child = curl.spawn().map_err(|e| format!("无法启动下载：{e}"))?;
+    let _ = app.emit(
+        "update-progress",
+        serde_json::json!({ "version": safe_version.clone(), "downloaded": 0u64, "total": total_size }),
+    );
+    let mut last_downloaded = 0u64;
+    let mut last_emit = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                let downloaded = std::fs::metadata(&new_exe).map(|m| m.len()).unwrap_or(0);
+                if downloaded != last_downloaded || last_emit.elapsed() >= Duration::from_millis(250) {
+                    let _ = app.emit(
+                        "update-progress",
+                        serde_json::json!({
+                            "version": safe_version.clone(),
+                            "downloaded": downloaded,
+                            "total": total_size,
+                        }),
+                    );
+                    last_downloaded = downloaded;
+                    last_emit = Instant::now();
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(e) => return Err(format!("等待下载完成失败：{e}")),
+        }
+    };
+    if !status.success() {
+        let mut err = String::new();
+        if let Some(mut stderr) = child.stderr.take() {
+            let _ = stderr.read_to_string(&mut err);
+        }
+        let err = err.trim();
+        return Err(if err.is_empty() {
+            "下载更新失败".into()
+        } else {
+            format!("下载更新失败：{err}")
+        });
     }
+    let downloaded = std::fs::metadata(&new_exe).map(|m| m.len()).unwrap_or(0);
+    let _ = app.emit(
+        "update-progress",
+        serde_json::json!({
+            "version": safe_version.clone(),
+            "downloaded": downloaded,
+            "total": total_size.max(downloaded),
+        }),
+    );
     let size = std::fs::metadata(&new_exe).map(|m| m.len()).unwrap_or(0);
     if size < 1_000_000 {
         let _ = std::fs::remove_file(&new_exe);
