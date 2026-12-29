@@ -66,7 +66,8 @@ pub struct CatchHistory {
     /// 每条鱼历史最大重量（kg）
     #[serde(default)]
     pub max_weights: BTreeMap<String, f64>,
-    /// 手动调整过的品质集合；不存在时默认使用自动记录到的品质
+    /// 图鉴中每条鱼已点亮/已收录的品质（显式保存，与每日钓获记录相互独立；
+    /// 空数组表示该项被手动取消点亮）
     #[serde(default)]
     pub selected_qualities: BTreeMap<String, Vec<String>>,
 }
@@ -131,7 +132,7 @@ impl CatchHistory {
                         .collect();
                 }
             }
-            return history;
+            return history.normalized();
         }
         // 兼容旧版仅保存当天 { date, counts } 的文件格式，并迁移为按日期历史。
         if let Some(date) = value.get("date").and_then(|v| v.as_str()) {
@@ -154,6 +155,96 @@ impl CatchHistory {
             }
         }
         Self::default()
+    }
+
+    pub fn normalized(mut self) -> Self {
+        for day in self.days.values_mut() {
+            for qmap in day.qualities.values_mut() {
+                *qmap = qmap
+                    .iter()
+                    .filter_map(|(q, n)| normalize_quality(q).map(|nq| (nq.to_string(), *n)))
+                    .fold(BTreeMap::new(), |mut acc, (q, n)| {
+                        *acc.entry(q).or_insert(0) += n;
+                        acc
+                    });
+            }
+        }
+        for list in self.selected_qualities.values_mut() {
+            sort_quality_list(list);
+        }
+        // 兼容旧数据：旧版图鉴点亮状态是从每日钓获里推导出来的，
+        // 加载时把历史鱼获中的品质迁移为独立的图鉴状态；已存在显式覆盖（包括空数组）的项保持不变。
+        let mut day_qualities: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for day in self.days.values() {
+            for (name, qmap) in &day.qualities {
+                for (q, n) in qmap {
+                    if *n > 0 {
+                        day_qualities.entry(name.clone()).or_default().push(q.clone());
+                    }
+                }
+            }
+        }
+        for (name, mut list) in day_qualities {
+            sort_quality_list(&mut list);
+            self.selected_qualities.entry(name).or_insert(list);
+        }
+        // 取消图鉴点亮时只清掉图鉴最大重量，每日钓获里的重量属于钓获记录，不做联动删除。
+        let cleared: Vec<String> = self
+            .selected_qualities
+            .iter()
+            .filter(|(_, list)| list.is_empty())
+            .map(|(name, _)| name.clone())
+            .collect();
+        self.max_weights
+            .retain(|name, v| v.is_finite() && *v > 0.0 && !cleared.contains(name));
+        self
+    }
+
+    pub fn to_backup_json(&self) -> Result<String, String> {
+        serde_json::to_string_pretty(&serde_json::json!({
+            "app": "AnimalsFish",
+            "format": 1,
+            "exported_at": local_date_key(),
+            "history": self,
+        }))
+        .map_err(|e| format!("生成图鉴备份失败：{e}"))
+    }
+
+    pub fn from_backup_json(text: &str) -> Result<Self, String> {
+        let value: serde_json::Value =
+            serde_json::from_str(text).map_err(|e| format!("备份文件不是有效的 JSON：{e}"))?;
+        let history_value = value.get("history").unwrap_or(&value);
+        if !history_value.is_object() {
+            return Err("备份文件格式不正确".into());
+        }
+        if let Some(date) = history_value.get("date").and_then(|v| v.as_str()) {
+            if history_value.get("days").is_none() {
+                let counts: BTreeMap<String, u32> = serde_json::from_value(
+                    history_value
+                        .get("counts")
+                        .cloned()
+                        .unwrap_or(serde_json::Value::Null),
+                )
+                .map_err(|e| format!("备份文件格式不正确：{e}"))?;
+                let mut history = Self::default();
+                history.days.insert(
+                    date.trim().to_string(),
+                    CatchDay {
+                        counts,
+                        qualities: BTreeMap::new(),
+                        max_weights: BTreeMap::new(),
+                    },
+                );
+                return Ok(history.normalized());
+            }
+        }
+        let has_days = history_value.get("days").map(|v| v.is_object()).unwrap_or(false);
+        if !has_days {
+            return Err("备份文件格式不正确：缺少 days 数据".into());
+        }
+        let history: Self = serde_json::from_value(history_value.clone())
+            .map_err(|e| format!("备份文件格式不正确：{e}"))?;
+        Ok(history.normalized())
     }
 
     pub fn save(&self) {
@@ -195,11 +286,13 @@ impl CatchHistory {
             }
         }
         if let Some(q) = normalized_quality {
-            if let Some(selected) = self.selected_qualities.get_mut(name) {
-                if !selected.iter().any(|x| x == q) {
-                    selected.push(q.to_string());
-                    sort_quality_list(selected);
-                }
+            let selected = self
+                .selected_qualities
+                .entry(name.to_string())
+                .or_default();
+            if !selected.iter().any(|x| x == q) {
+                selected.push(q.to_string());
+                sort_quality_list(selected);
             }
         }
         self.save();
@@ -217,9 +310,52 @@ impl CatchHistory {
             .map(|q| q.to_string())
             .collect();
         sort_quality_list(&mut cleaned);
+        let cleared = cleaned.is_empty();
         self.selected_qualities.insert(name.to_string(), cleaned);
+        if cleared {
+            // 只取消图鉴里的最大重量；每日钓获记录中的重量保持不变。
+            self.max_weights.remove(name);
+        }
         self.save();
         true
+    }
+
+    /// 只清除图鉴：清空全部鱼类的点亮品质与图鉴最大重量，保留每日钓获记录。
+    pub fn clear_codex(&mut self) {
+        use std::collections::BTreeSet;
+        let mut names: BTreeSet<String> = BTreeSet::new();
+        names.extend(self.selected_qualities.keys().cloned());
+        names.extend(self.max_weights.keys().cloned());
+        for day in self.days.values() {
+            names.extend(day.counts.keys().cloned());
+            names.extend(day.qualities.keys().cloned());
+            names.extend(day.max_weights.keys().cloned());
+        }
+        for name in names {
+            // 写入空数组，作为“该鱼图鉴已手动清空”的显式状态，避免又回退到历史钓获推导。
+            self.selected_qualities.insert(name, Vec::new());
+        }
+        self.max_weights.clear();
+        self.save();
+    }
+
+    /// 只清除某一天的钓获记录（不修改图鉴点亮状态与图鉴最大重量）。
+    pub fn clear_day_catches(&mut self, date: &str) -> bool {
+        let removed = self.days.remove(date).is_some();
+        if removed {
+            self.save();
+        }
+        removed
+    }
+
+    /// 只清除全部日期的钓获记录（不修改图鉴点亮状态与图鉴最大重量）。
+    pub fn clear_history_catches(&mut self) -> bool {
+        let removed = !self.days.is_empty();
+        self.days.clear();
+        if removed {
+            self.save();
+        }
+        removed
     }
 
     pub fn set_max_weight(&mut self, fish_name: &str, weight: f64) -> bool {
@@ -448,6 +584,8 @@ pub struct GlobalSettings {
     pub enable_gamepad: bool,
     pub gamepad_mappings: GamepadMappings,
     pub always_on_top: bool,
+    pub auto_update: bool,
+    pub codex_default_view: String,
 }
 
 impl Default for GlobalSettings {
@@ -466,6 +604,8 @@ impl Default for GlobalSettings {
             enable_gamepad: false,
             gamepad_mappings: GamepadMappings::default(),
             always_on_top: false,
+            auto_update: true,
+            codex_default_view: "all".into(),
         }
     }
 }
@@ -483,6 +623,9 @@ impl GlobalSettings {
         }
         if !matches!(self.theme.as_str(), "Light" | "Dark" | "System") {
             self.theme = "Light".into();
+        }
+        if !matches!(self.codex_default_view.as_str(), "all" | "today") {
+            self.codex_default_view = "all".into();
         }
         self.jitter_range = self.jitter_range.clamp(0, 30);
         self.gamepad_mappings.toggle.hold_ms = 500;

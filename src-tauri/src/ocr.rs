@@ -36,31 +36,6 @@ impl OcrEngine {
     pub fn new(resource_root: PathBuf) -> Self {
         let models_dir = crate::model::data_dir().join("models");
         let _ = std::fs::create_dir_all(&models_dir);
-        // First-run seeding from bundled OCR models so the app works offline.
-        let bundled_models = resource_root.join("models");
-        if let Ok(entries) = std::fs::read_dir(&bundled_models) {
-            for entry in entries.flatten() {
-                let src = entry.path();
-                let Some(name) = entry.file_name().to_str().map(|s| s.to_string()) else { continue };
-                if name.starts_with('.') || !src.is_file() {
-                    continue;
-                }
-                let dst = models_dir.join(&name);
-                if src == dst {
-                    continue;
-                }
-                // Always sync bundled models so stale/corrupted cached files
-                // (e.g. wrong line endings) are repaired automatically.
-                let needs_copy = match (std::fs::read(&src), std::fs::read(&dst)) {
-                    (Ok(src_bytes), Ok(dst_bytes)) => src_bytes != dst_bytes,
-                    (Ok(_), Err(_)) => true,
-                    _ => false,
-                };
-                if needs_copy {
-                    let _ = std::fs::copy(&src, &dst);
-                }
-            }
-        }
         let mut fish_names_list: Vec<String> = Vec::new();
         let mut fish_names_set: HashSet<String> = HashSet::new();
         let mut variant_map: HashMap<String, String> = HashMap::new();
@@ -155,11 +130,47 @@ impl OcrEngine {
         self.fish_catalog.clone()
     }
 
+    fn sync_bundled_models(&self) {
+        let bundled_models = self.resource_root.join("models");
+        let Ok(entries) = std::fs::read_dir(&bundled_models) else { return };
+        for entry in entries.flatten() {
+            let src = entry.path();
+            let Some(name) = entry.file_name().to_str().map(|s| s.to_string()) else { continue };
+            if name.starts_with('.') || !src.is_file() {
+                continue;
+            }
+            let dst = self.models_dir.join(&name);
+            if src == dst {
+                continue;
+            }
+            // Sync bundled models so stale/corrupted cached files are repaired automatically.
+            // Compare sizes first to avoid needless full reads, then bytes to catch same-size damage.
+            let needs_copy = match (std::fs::metadata(&src), std::fs::metadata(&dst)) {
+                (Ok(s), Ok(d)) => {
+                    if s.len() != d.len() {
+                        true
+                    } else {
+                        match (std::fs::read(&src), std::fs::read(&dst)) {
+                            (Ok(src_bytes), Ok(dst_bytes)) => src_bytes != dst_bytes,
+                            _ => false,
+                        }
+                    }
+                }
+                (Ok(_), Err(_)) => true,
+                _ => false,
+            };
+            if needs_copy {
+                let _ = std::fs::copy(&src, &dst);
+            }
+        }
+    }
+
     pub fn ensure_engine(&self) -> Result<(), String> {
         let mut guard = self.engine.lock().unwrap();
         if guard.is_some() {
             return Ok(());
         }
+        self.sync_bundled_models();
         let started = std::time::Instant::now();
         let set_name = std::env::var("RAPIDOCR_MODEL_SET").unwrap_or_else(|_| DEFAULT_MODEL_SET_NAME.to_string());
         let model_set = model_set_by_name(&set_name)

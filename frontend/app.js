@@ -15,6 +15,7 @@ const ICONS = {
   eye: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.7"/></svg>`,
   sliders: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h13M20 17h0"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="19" cy="17" r="2"/></svg>`,
   reset: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0 2 5.5"/><path d="M20 5v6h-6"/></svg>`,
+  update: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="M8 8l4-4 4 4"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>`,
   fish: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 12c-2.2-3.4-5.6-5.2-9.5-5.2-3.2 0-5.8 1.6-7.8 5.2 2 3.6 4.6 5.2 7.8 5.2 3.9 0 7.3-1.8 9.5-5.2z"/><path d="M3.2 12L1 8.6v6.8L3.2 12z"/><circle cx="16.2" cy="11" r=".8" fill="currentColor" stroke="none"/></svg>`,
 };
 
@@ -29,6 +30,7 @@ const state = {
   codexModalFish: '',
   codexModalForm: -1,
   codexSort: 'default',
+  codexSortReverse: false,
   codexSearch: '',
   codexDate: '',
   calendarMonth: '',
@@ -45,6 +47,7 @@ const state = {
   elapsedBeforeMs: 0,
   runStartedAt: null,
   timerHandle: null,
+  updateInfo: null,
 };
 
 const ui = {
@@ -59,6 +62,7 @@ const ui = {
   dropdown: null,
   modalResolve: null,
   bootLoaded: false,
+  updateChecking: false,
 };
 
 // ---------- helpers ----------
@@ -404,6 +408,13 @@ function renderGlobal() {
       </div>`
     ),
     makeItemHtml(ICONS.reset, '恢复默认热键', '将所有快捷键恢复为默认值', `<button class="btn restore-hotkey-btn" id="resetHotkeysBtn">恢复</button>`),
+    makeItemHtml(
+      ICONS.update,
+      '自动更新',
+      '启动时自动检查 GitHub Release，发现新版本会在底部显示红点',
+      switchHtml('autoUpdateSwitch', g.auto_update !== false),
+      'item-wide'
+    ),
   ].join('');
 
   $('keyboardHotkeyBtn').addEventListener('click', () => beginKeyCapture('hotkey'));
@@ -417,6 +428,11 @@ function renderGlobal() {
   });
   $('jiashiSwitch').addEventListener('click', () => saveGlobal({ enable_jiashi: !g.enable_jiashi }));
   $('afkSwitch').addEventListener('click', () => saveGlobal({ enable_anti_afk: !g.enable_anti_afk }));
+  $('autoUpdateSwitch').addEventListener('click', async () => {
+    const next = !(state.config.global_settings.auto_update !== false);
+    const cfg = await saveGlobal({ auto_update: next });
+    if (cfg && next) checkForUpdates(false);
+  });
 
   const range = $('jitterRange');
   const label = $('jitterLabel');
@@ -528,6 +544,32 @@ function openPresetDropdown() {
       toast(`切换预设失败：${errMsg(e)}`, 'error');
     }
   }, 180);
+}
+
+function codexDefaultView() {
+  return state.config?.global_settings?.codex_default_view === 'today' ? 'today' : 'all';
+}
+
+function openCodexViewDropdown() {
+  const current = codexDefaultView();
+  const items = [
+    { value: 'all', label: '全部鱼类', hint: '进入图鉴时默认查看', selected: current === 'all' },
+    { value: 'today', label: '今日钓获', hint: '进入图鉴时默认查看', selected: current === 'today' },
+  ];
+  openDropdown(
+    $('codexViewSelectBtn'),
+    items,
+    async (val) => {
+      const next = val === 'today' ? 'today' : 'all';
+      if (next === codexDefaultView()) return;
+      const cfg = await saveGlobal({ codex_default_view: next });
+      if (!cfg) return;
+      const viewText = $('codexViewSelectText');
+      if (viewText) viewText.textContent = next === 'today' ? '今日钓获' : '全部鱼类';
+      toast(`默认视图已设为「${next === 'today' ? '今日钓获' : '全部鱼类'}」，下次进入图鉴生效`, 'success', 2400);
+    },
+    180
+  );
 }
 
 function openSwitchKeyDropdown() {
@@ -941,7 +983,7 @@ function getDayEntries(dateKey, aliasToCanonical, byName) {
     let item = map.get(name);
     if (!item) {
       const fish = byName.get(name) || { name, name_tw: '', rod_type: '', rarity_level: 1, locations: [], aliases: [] };
-      item = { fish, count: 0, qualities: new Set() };
+      item = { fish, count: 0, qualities: new Set(), qualityCounts: new Map(), maxWeight: 0, caught: true };
       map.set(name, item);
     }
     return item;
@@ -953,38 +995,37 @@ function getDayEntries(dateKey, aliasToCanonical, byName) {
   for (const [raw, qmap] of Object.entries(day.qualities || {})) {
     const name = resolveFishName(raw, aliasToCanonical);
     const item = ensure(name);
-    for (const q of Object.keys(qmap || {})) {
-      if (QUALITY_NAMES.includes(q)) item.qualities.add(q);
+    for (const [q, n] of Object.entries(qmap || {})) {
+      const count = Number(n) || 0;
+      if (!QUALITY_NAMES.includes(q) || count <= 0) continue;
+      item.qualities.add(q);
+      item.qualityCounts.set(q, (item.qualityCounts.get(q) || 0) + count);
     }
   }
   for (const [name, item] of map) {
     const w = lookupFishEntry(day.max_weights, name, aliasToCanonical);
     item.maxWeight = Number(w) || 0;
+    if (item.count <= 0 && item.qualityCounts.size > 0) {
+      item.count = [...item.qualityCounts.values()].reduce((sum, n) => sum + n, 0);
+    }
   }
   return [...map.values()].filter((e) => e.count > 0 || e.qualities.size > 0);
 }
-function getCollectedSummary(aliasToCanonical, byName) {
+function getCollectedSummary(aliasToCanonical) {
   const qualitiesByFish = new Map();
-  const species = new Set();
-  for (const day of Object.values(state.catchHistory?.days || {})) {
-    for (const raw of Object.keys(day.counts || {})) {
-      const name = resolveFishName(raw, aliasToCanonical);
-      if (byName.has(name)) species.add(name);
+  // 图鉴点亮状态是独立保存的，不再从每日钓获记录推导，避免清除图鉴和清除钓获互相影响。
+  for (const [raw, list] of Object.entries(state.catchHistory?.selected_qualities || {})) {
+    const name = resolveFishName(raw, aliasToCanonical);
+    let set = qualitiesByFish.get(name);
+    if (!set) {
+      set = new Set();
+      qualitiesByFish.set(name, set);
     }
-    for (const [raw, qmap] of Object.entries(day.qualities || {})) {
-      const name = resolveFishName(raw, aliasToCanonical);
-      if (!byName.has(name)) continue;
-      let set = qualitiesByFish.get(name);
-      if (!set) {
-        set = new Set();
-        qualitiesByFish.set(name, set);
-      }
-      for (const q of Object.keys(qmap || {})) {
-        if (QUALITY_NAMES.includes(q)) set.add(q);
-      }
+    for (const q of Array.isArray(list) ? list : []) {
+      if (QUALITY_NAMES.includes(q)) set.add(q);
     }
   }
-  return { qualitiesByFish, species };
+  return { qualitiesByFish };
 }
 function lookupFishEntry(map, name, aliasToCanonical) {
   if (!map || !name) return undefined;
@@ -1001,6 +1042,12 @@ function getEffectiveQualities(name, caughtMap, aliasToCanonical) {
     return new Set(selected.map((q) => String(q).trim()).filter((q) => QUALITY_NAMES.includes(q)));
   }
   return new Set(caughtMap?.get(name) || []);
+}
+function hasQualityOverride(name, aliasToCanonical) {
+  const aliasMap = aliasToCanonical || getFishMaps().aliasToCanonical;
+  return Object.keys(state.catchHistory?.selected_qualities || {}).some(
+    (key) => resolveFishName(key, aliasMap) === name
+  );
 }
 function isFishCaught(name, aliasToCanonical) {
   const aliasMap = aliasToCanonical || getFishMaps().aliasToCanonical;
@@ -1089,20 +1136,42 @@ function fishMatchesCodexFilters(fish, search) {
   }
   return true;
 }
-function sortCodexEntries(entries, isDayView) {
+function sortCodexEntries(entries) {
   const arr = [...entries];
-  if (state.codexSort === 'name') {
-    arr.sort((a, b) => a.fish.name.localeCompare(b.fish.name, 'zh-CN'));
-  } else if (state.codexSort === 'rarity') {
-    arr.sort((a, b) => (b.fish.rarity_level || 1) - (a.fish.rarity_level || 1) || a.fish.name.localeCompare(b.fish.name, 'zh-CN'));
-  } else if (isDayView) {
-    arr.sort((a, b) => (b.count || 0) - (a.count || 0) || a.fish.name.localeCompare(b.fish.name, 'zh-CN'));
+  const byName = (a, b) => a.fish.name.localeCompare(b.fish.name, 'zh-CN');
+  const sort = state.codexSort || 'default';
+  if (sort === 'collection') {
+    // 默认收集度高的在前；反序后收集度低的在前。
+    const sign = state.codexSortReverse ? 1 : -1;
+    arr.sort((a, b) => {
+      const ca = a.qualities?.size || 0;
+      const cb = b.qualities?.size || 0;
+      return sign * (ca - cb) || byName(a, b);
+    });
+  } else if (sort === 'rarity') {
+    // 默认稀有度高的在前；反序后稀有度低的在前。
+    const sign = state.codexSortReverse ? 1 : -1;
+    arr.sort((a, b) => {
+      const ra = Number(a.fish.rarity_level || 1);
+      const rb = Number(b.fish.rarity_level || 1);
+      return sign * (ra - rb) || byName(a, b);
+    });
   } else {
-    // 全部鱼类默认把已钓到的鱼排在前面，避免自己钓到的鱼埋在列表后面。
-    arr.sort((a, b) => (Number((b.count || 0) > 0) - Number((a.count || 0) > 0)) || (b.count || 0) - (a.count || 0));
+    // 默认排序就是按名称正序，不提供反序。
+    arr.sort(byName);
   }
   return arr;
 }
+function fishDayQualityHtml(entry) {
+  const items = QUALITY_NAMES.map((q, i) => ({
+    q,
+    i,
+    n: Number(entry.qualityCounts?.get(q) || 0),
+  })).filter((x) => x.n > 0);
+  if (!items.length) return `<span class="fish-day-q-none">品质未记录</span>`;
+  return items.map((x) => `<span class="fish-day-q q${x.i}" title="${escapeHtml(x.q)} ×${x.n}">${x.n > 99 ? '99+' : x.n}</span>`).join('');
+}
+
 function fishCardHtml(entry, isDayView) {
   const { fish } = entry;
   const level = Math.max(1, Math.min(6, Number(fish.rarity_level || 1)));
@@ -1119,9 +1188,14 @@ function fishCardHtml(entry, isDayView) {
   const art = iconPath
     ? `<div class="fish-art"><img src="${escapeHtml(iconPath)}" alt="${escapeHtml(fish.name)}" draggable="false" loading="lazy" onerror="this.parentElement.classList.add('no-icon');this.remove()">${ICONS.fish}</div>`
     : `<div class="fish-art no-icon">${ICONS.fish}</div>`;
-  const countBadge = entry.count > 0
-    ? `<span class="fish-count-badge${isDayView ? '' : ' caught'}">${isDayView ? `${entry.count}<small>次</small>` : `✓ ${entry.count}<small>次</small>`}</span>`
-    : '';
+  const caught = isDayView ? Number(entry.count || 0) > 0 : !!entry.caught;
+  let badgeHtml = '';
+  if (isDayView && entry.count > 0) {
+    badgeHtml = `<span class="fish-count-badge">${entry.count}<small>次</small></span>`;
+  } else if (!isDayView && caught) {
+    const allUnlocked = QUALITY_NAMES.every((q) => entry.qualities?.has(q));
+    badgeHtml = `<span class="fish-caught-badge">✓ ${allUnlocked ? '已收录' : '已点亮'}</span>`;
+  }
   const timeHtml = `<span class="fish-cond-item">${CODEX_TIME_SVG}<span>${escapeHtml(times.length ? times.join(' / ') : '未知时段')}</span></span>`;
   const weatherHtml = weathers.length
     ? weathers.map((w) => `<span class="fish-cond-item">${WEATHER_SVGS[w] || ''}<span>${escapeHtml(w)}</span></span>`).join('')
@@ -1130,9 +1204,15 @@ function fishCardHtml(entry, isDayView) {
   const typeHtml = typeText
     ? `<span class="fish-type" aria-label="${escapeHtml(fish.rod_type || '')}">${CODEX_ROD_SVG}<span>${escapeHtml(typeText)}</span></span>`
     : '';
-  const dots = QUALITY_NAMES.map((q, i) => `<span class="fish-q-dot q${i} ${entry.qualities?.has(q) ? 'filled' : ''}" aria-label="${q}"></span>`).join('');
-  return `<article class="codex-fish-card codex-r${level}${entry.count > 0 ? ' caught' : ''}" data-fish-name="${escapeHtml(fish.name)}" role="button" tabindex="0">
-    ${countBadge}
+  const qualityHtml = isDayView
+    ? fishDayQualityHtml(entry)
+    : QUALITY_NAMES.map((q, i) => {
+        const filled = entry.qualities?.has(q);
+        const tip = filled ? `${q}（点击取消解锁）` : `${q}（点击解锁）`;
+        return `<button type="button" class="fish-q-dot q${i} ${filled ? 'filled' : ''}" data-card-quality="${q}" title="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}" aria-pressed="${filled ? 'true' : 'false'}"></button>`;
+      }).join('');
+  return `<article class="codex-fish-card codex-r${level}${caught ? ' caught' : ''}${isDayView ? ' day-view' : ''}" data-fish-name="${escapeHtml(fish.name)}" role="button" tabindex="0">
+    ${badgeHtml}
     <div class="fish-card-loc">${CODEX_LOC_SVG}<span>${escapeHtml(locLabel)}</span></div>
     ${art}
     <div class="fish-name-row">
@@ -1143,7 +1223,7 @@ function fishCardHtml(entry, isDayView) {
       <div class="fish-cond-line">${timeHtml}</div>
       <div class="fish-cond-line">${weatherHtml}</div>
     </div>
-    <div class="fish-quality-dots">${dots}</div>
+    <div class="fish-quality-dots${isDayView ? ' day-counts' : ''}">${qualityHtml}</div>
   </article>`;
 }
 
@@ -1152,14 +1232,20 @@ function renderCodex() {
   if (!body) return;
   const isDayView = !!state.codexDate;
   const { byName, aliasToCanonical } = getFishMaps();
-  const collected = getCollectedSummary(aliasToCanonical, byName);
-  const { qualitiesByFish, species } = collected;
+  const { qualitiesByFish } = getCollectedSummary(aliasToCanonical);
   const catchTotals = getCatchTotals(aliasToCanonical);
-  const allEntries = (state.fishCatalog || []).map((fish) => ({
-    fish,
-    count: catchTotals.get(fish.name) || 0,
-    qualities: getEffectiveQualities(fish.name, qualitiesByFish, aliasToCanonical),
-  }));
+  const allEntries = (state.fishCatalog || []).map((fish) => {
+    const count = catchTotals.get(fish.name) || 0;
+    const qualities = getEffectiveQualities(fish.name, qualitiesByFish, aliasToCanonical);
+    const maxWeight = Number(lookupFishEntry(state.catchHistory?.max_weights, fish.name, aliasToCanonical)) || 0;
+    return {
+      fish,
+      count,
+      caught: qualities.size > 0 || (count > 0 && !hasQualityOverride(fish.name, aliasToCanonical)),
+      qualities,
+    };
+  });
+  const collectedSpecies = allEntries.filter((entry) => QUALITY_NAMES.every((q) => entry.qualities.has(q))).length;
   let entries = allEntries;
   let dayEntriesUnfiltered = [];
   if (isDayView) {
@@ -1172,12 +1258,12 @@ function renderCodex() {
       0
     );
     $('codexStat1Label').textContent = '已收录';
-    $('codexStat1Value').textContent = `${species.size}/${totalSpecies}`;
+    $('codexStat1Value').textContent = `${collectedSpecies}/${totalSpecies}`;
     $('codexStat2Label').textContent = '品质进度';
     $('codexStat2Value').textContent = `${qualityCount}/${totalSpecies * QUALITY_NAMES.length}`;
     $('codexModePill').textContent = '全部鱼类';
-    $('codexSubtitle').textContent = '全部鱼类出没条件一览，已钓到的鱼优先展示；✓ 为已钓到，点击卡片可手动编辑图鉴';
-    $('codexDateBtnText').textContent = '全部鱼类';
+    $('codexSubtitle').textContent = '图鉴记录点亮品质与最大重量；每日钓到的鱼请切换日期单独查看';
+    $('codexDateBtnText').textContent = '选择日期';
   }
   if (isDayView) {
     const total = dayEntriesUnfiltered.reduce((sum, e) => sum + e.count, 0);
@@ -1185,18 +1271,74 @@ function renderCodex() {
     $('codexStat1Value').textContent = String(dayEntriesUnfiltered.length);
     $('codexStat2Label').textContent = '当日钓获';
     $('codexStat2Value').textContent = String(total);
-    $('codexModePill').textContent = '当日鱼获';
+    $('codexModePill').textContent = '钓到鱼';
     $('codexSubtitle').textContent = dayEntriesUnfiltered.length
-      ? `${formatDailyDate(state.codexDate)} 共钓到 ${dayEntriesUnfiltered.length} 种鱼，点击日期可切换查看`
+      ? `${formatDailyDate(state.codexDate)} 共钓到 ${dayEntriesUnfiltered.length} 种鱼，按品质分别统计（仅钓获记录，与图鉴分离）`
       : `${formatDailyDate(state.codexDate)} 没有钓获记录，点击日期可切换查看`;
     $('codexDateBtnText').textContent = formatDailyDate(state.codexDate);
   }
+  const daySummary = $('codexDaySummary');
+  if (daySummary) {
+    if (isDayView) {
+      let summaryLeft = '';
+      if (dayEntriesUnfiltered.length) {
+        const totals = new Map();
+      let qualityKnown = 0;
+      let totalCount = 0;
+      for (const entry of dayEntriesUnfiltered) {
+        totalCount += Number(entry.count || 0);
+        for (const [q, n] of entry.qualityCounts || []) {
+          totals.set(q, (totals.get(q) || 0) + n);
+          qualityKnown += n;
+        }
+      }
+      const chips = QUALITY_NAMES.map((q, i) => {
+        const n = totals.get(q) || 0;
+        return n > 0
+          ? `<span class="day-quality-chip q${i}"><i></i>${q} <b>${n}</b></span>`
+          : '';
+      }).join('');
+      const unknown = totalCount > qualityKnown
+        ? `<span class="day-quality-chip unknown"><i></i>未记录品质 <b>${totalCount - qualityKnown}</b></span>`
+        : '';
+      summaryLeft = `<span class="day-summary-label">当日品质</span>${chips}${unknown}`;
+      } else {
+        summaryLeft = `<span class="day-summary-label">当日品质</span><span class="day-summary-empty">当日暂无钓获记录</span>`;
+      }
+      daySummary.innerHTML = summaryLeft;
+      daySummary.classList.remove('hidden');
+    } else {
+      daySummary.innerHTML = '';
+      daySummary.classList.add('hidden');
+    }
+  }
   const dateBtn = $('codexDateBtn');
   if (dateBtn) dateBtn.classList.toggle('active', isDayView);
+  $('codexAllFishBtn')?.classList.toggle('active', !isDayView);
+  const todayKey = getTodayKey();
+  const todayBtn = $('codexTodayBtn');
+  if (todayBtn) todayBtn.classList.toggle('active', state.codexDate === todayKey);
+  const viewText = $('codexViewSelectText');
+  if (viewText) {
+    viewText.textContent = codexDefaultView() === 'today' ? '今日钓获' : '全部鱼类';
+  }
+  const clearDayBtn = $('codexClearDayBtn');
+  if (clearDayBtn) {
+    const emptyDay = !isDayView || !dayEntriesUnfiltered.length;
+    clearDayBtn.classList.toggle('hidden', !isDayView);
+    clearDayBtn.disabled = emptyDay;
+    clearDayBtn.dataset.tip = emptyDay
+      ? '当前日期没有钓获记录'
+      : `清除 ${formatDailyDate(state.codexDate)} 的全部钓获记录（不影响图鉴）`;
+  }
+  const reverseBtn = $('codexSortReverseBtn');
+  if (reverseBtn) {
+    reverseBtn.classList.toggle('hidden', state.codexSort === 'default');
+    reverseBtn.classList.toggle('active', state.codexSort !== 'default' && !!state.codexSortReverse);
+  }
 
   const filtered = sortCodexEntries(
-    entries.filter((e) => fishMatchesCodexFilters(e.fish, state.codexSearch)),
-    isDayView
+    entries.filter((e) => fishMatchesCodexFilters(e.fish, state.codexSearch))
   );
   const hasDayRecords = isDayView && dayEntriesUnfiltered.length > 0;
   if (!filtered.length) {
@@ -1244,7 +1386,7 @@ function renderCodexModal() {
   const { byName, aliasToCanonical } = getFishMaps();
   const fish = byName.get(fishName);
   if (!fish) return;
-  const { qualitiesByFish } = getCollectedSummary(aliasToCanonical, byName);
+  const { qualitiesByFish } = getCollectedSummary(aliasToCanonical);
   const caughtQualities = qualitiesByFish.get(fish.name) || new Set();
   const selectedQualities = getEffectiveQualities(fish.name, qualitiesByFish, aliasToCanonical);
   const dayEntry = isDayView
@@ -1288,7 +1430,12 @@ function renderCodexModal() {
       </button>
       <div class="modal-form-center">
         <div class="modal-form-label">${escapeHtml(form?.label || '形态')} <span>${formIdx + 1}/${forms.length}</span></div>
-        <div class="modal-form-dots">${forms.map((f, i) => `<button type="button" class="modal-form-dot${i === formIdx ? ' active' : ''}" data-modal-form-index="${i}" aria-label="${escapeHtml(f.label || '')}"></button>`).join('')}</div>
+        <div class="modal-form-dots">${forms.map((f, i) => {
+          let q = f.quality || '';
+          if (!QUALITY_NAMES.includes(q) && f.label) q = QUALITY_NAMES.find((name) => String(f.label).startsWith(name)) || '';
+          const qi = QUALITY_NAMES.indexOf(q);
+          return `<button type="button" class="modal-form-dot${qi >= 0 ? ` q${qi}` : ''}${i === formIdx ? ' active' : ''}" data-modal-form-index="${i}" aria-label="${escapeHtml(f.label || '')}" title="${escapeHtml(f.label || '')}"></button>`;
+        }).join('')}</div>
       </div>
       <button type="button" class="modal-form-nav" data-modal-form-nav="1" aria-label="下一个形态">
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 6l6 6-6 6"/></svg>
@@ -1303,16 +1450,24 @@ function renderCodexModal() {
   const dots = QUALITY_NAMES.map((q, i) => {
     const filled = displayQualities.has(q);
     const auto = caughtQualities.has(q);
-    const tip = isDayView ? (filled ? `${q}（当日记录）` : `${q}（当日未记录）`) : `${q}${auto ? '（已自动记录）' : ''}`;
-    return `<button type="button" class="modal-q-dot q${i} ${filled ? 'filled' : ''}" data-modal-quality="${q}" ${isDayView ? 'disabled' : ''} aria-pressed="${filled ? 'true' : 'false'}" aria-label="${tip}"></button>`;
+    const dayCount = Number(dayEntry?.qualityCounts?.get(q) || 0);
+    const tip = isDayView ? `${q}（当日 ${dayCount} 次）` : `${q}${auto ? '（已自动记录）' : ''}`;
+    return `<button type="button" class="modal-q-dot q${i} ${filled ? 'filled' : ''}" data-modal-quality="${q}" ${isDayView ? 'disabled' : ''} aria-pressed="${filled ? 'true' : 'false'}" aria-label="${escapeHtml(tip)}" title="${escapeHtml(tip)}"></button>`;
   }).join('');
   const allSelected = QUALITY_NAMES.every((q) => displayQualities.has(q));
+  const dayQualityText = QUALITY_NAMES
+    .map((q) => ({ q, n: Number(dayEntry?.qualityCounts?.get(q) || 0) }))
+    .filter((x) => x.n > 0)
+    .map((x) => `${x.q}×${x.n}`)
+    .join(' · ');
   const qualityAction = isDayView
-    ? `<span class="modal-readonly-tag" aria-label="按日期查看的当日鱼获仅可查看，不能手动修改">仅查看</span>`
+    ? `<span class="modal-readonly-tag modal-day-quality-summary" title="${escapeHtml(dayQualityText || '当日品质未记录')}" aria-label="按日期查看的当日钓获仅可查看，不能手动修改">${escapeHtml(dayQualityText || '仅查看')}</span>`
     : `<button class="modal-quality-all" type="button" data-modal-quality-all>${allSelected ? '清空' : '全选'}</button>`;
+  const isLit = displayQualities.size > 0 || (totalCount > 0 && !hasQualityOverride(fish.name, aliasToCanonical));
+  const allUnlocked = QUALITY_NAMES.every((q) => displayQualities.has(q));
   const caughtPill = isDayView
     ? (dayEntry && dayEntry.count > 0 ? `<span class="modal-pill caught">当日 ${dayEntry.count} 次</span>` : '')
-    : (totalCount > 0 ? `<span class="modal-pill caught">已钓到 ${totalCount} 次</span>` : '');
+    : (isLit ? `<span class="modal-pill caught">✓ ${allUnlocked ? '已收录' : '已点亮'}</span>` : '');
   panel.innerHTML = `
     <div class="modal-head">
       <div class="modal-title">${escapeHtml(fish.name)}</div>
@@ -1386,54 +1541,84 @@ function setCodexModalFormIndex(index) {
 }
 async function saveCodexModalQualities(selectedSet) {
   const fishName = state.codexModalFish;
-  if (!fishName) return;
+  if (!fishName) return false;
   if (state.codexDate) {
-    toast('当日鱼获仅可查看，不能修改品质', 'info', 2000);
-    return;
+    toast('当日钓获仅可查看，不能修改品质', 'info', 2000);
+    return false;
   }
   const qualities = QUALITY_NAMES.filter((q) => selectedSet.has(q));
   try {
     const history = await call('set_fish_qualities', { fishName, qualities });
     applyCatchHistory(history);
     renderCodexModal();
+    return true;
   } catch (e) {
     toast(`保存品质失败：${errMsg(e)}`, 'error');
+    return false;
   }
 }
 async function toggleCodexModalQuality(quality) {
   const fishName = state.codexModalFish;
   if (!fishName) return;
   if (state.codexDate) {
-    toast('当日鱼获仅可查看，不能修改品质', 'info', 2000);
+    toast('当日钓获仅可查看，不能修改品质', 'info', 2000);
     return;
   }
-  const { byName, aliasToCanonical } = getFishMaps();
-  const { qualitiesByFish } = getCollectedSummary(aliasToCanonical, byName);
+  const { aliasToCanonical } = getFishMaps();
+  const { qualitiesByFish } = getCollectedSummary(aliasToCanonical);
   const current = new Set(getEffectiveQualities(fishName, qualitiesByFish, aliasToCanonical));
-  if (current.has(quality)) current.delete(quality); else current.add(quality);
+  const willUnlock = !current.has(quality);
+  if (willUnlock) current.add(quality); else current.delete(quality);
   const qi = QUALITY_NAMES.indexOf(quality);
   if (qi >= 0) state.codexModalForm = qi;
-  await saveCodexModalQualities(current);
+  const ok = await saveCodexModalQualities(current);
+  if (ok) {
+    toast(willUnlock ? `已解锁「${fishName}」${quality}品质` : `已取消「${fishName}」${quality}品质`, 'success', 1600);
+  }
+}
+async function toggleCardQuality(fishName, quality) {
+  if (!fishName || state.codexDate) return;
+  if (!QUALITY_NAMES.includes(quality)) return;
+  const { byName, aliasToCanonical } = getFishMaps();
+  if (!byName.has(fishName)) return;
+  const { qualitiesByFish } = getCollectedSummary(aliasToCanonical);
+  const current = new Set(getEffectiveQualities(fishName, qualitiesByFish, aliasToCanonical));
+  if (current.has(quality)) current.delete(quality); else current.add(quality);
+  const qualities = QUALITY_NAMES.filter((q) => current.has(q));
+  try {
+    const history = await call('set_fish_qualities', { fishName, qualities });
+    applyCatchHistory(history);
+    if (state.codexModalFish === fishName && !$('codexModal')?.classList.contains('hidden')) {
+      const qi = QUALITY_NAMES.indexOf(quality);
+      if (qi >= 0) state.codexModalForm = qi;
+    }
+    toast(current.has(quality) ? `已解锁「${fishName}」${quality}品质` : `已取消「${fishName}」${quality}品质`, 'success', 1600);
+  } catch (e) {
+    toast(`保存品质失败：${errMsg(e)}`, 'error');
+  }
 }
 async function toggleAllCodexModalQualities() {
   const fishName = state.codexModalFish;
   if (!fishName) return;
   if (state.codexDate) {
-    toast('当日鱼获仅可查看，不能修改品质', 'info', 2000);
+    toast('当日钓获仅可查看，不能修改品质', 'info', 2000);
     return;
   }
-  const { byName, aliasToCanonical } = getFishMaps();
-  const { qualitiesByFish } = getCollectedSummary(aliasToCanonical, byName);
+  const { aliasToCanonical } = getFishMaps();
+  const { qualitiesByFish } = getCollectedSummary(aliasToCanonical);
   const current = new Set(getEffectiveQualities(fishName, qualitiesByFish, aliasToCanonical));
   const allSelected = QUALITY_NAMES.every((q) => current.has(q));
-  await saveCodexModalQualities(allSelected ? new Set() : new Set(QUALITY_NAMES));
+  const ok = await saveCodexModalQualities(allSelected ? new Set() : new Set(QUALITY_NAMES));
+  if (ok) {
+    toast(allSelected ? `已取消「${fishName}」全部品质` : `已解锁「${fishName}」全部品质`, 'success', 1600);
+  }
 }
 async function saveCodexModalWeight(raw) {
   const fishName = state.codexModalFish;
   if (!fishName) return;
   if (state.codexDate) {
     renderCodexModal();
-    toast('当日鱼获仅可查看，不能填写重量', 'info', 2000);
+    toast('当日钓获仅可查看，不能填写重量', 'info', 2000);
     return;
   }
   const text = String(raw ?? '').trim().replace(',', '.');
@@ -1531,11 +1716,7 @@ function renderCalendar() {
       <button class="calendar-nav" type="button" data-cal-nav="1" aria-label="下个月"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 6l6 6-6 6"/></svg></button>
     </div>
     <div class="calendar-weekdays">${['一', '二', '三', '四', '五', '六', '日'].map((d) => `<span>${d}</span>`).join('')}</div>
-    <div class="calendar-grid">${cells.join('')}</div>
-    <div class="calendar-foot">
-      <button class="calendar-foot-btn ${state.codexDate ? '' : 'active'}" type="button" data-cal-action="all">全部鱼类</button>
-      <button class="calendar-foot-btn ${state.codexDate === today ? 'active' : ''}" type="button" data-cal-action="today">今天</button>
-    </div>`;
+    <div class="calendar-grid">${cells.join('')}</div>`;
 }
 function navigateCalendar(delta) {
   const today = getTodayKey();
@@ -1588,6 +1769,9 @@ async function switchPage(page, refresh = true) {
     btn.classList.toggle('active', btn.dataset.page === target);
   });
   if (target === 'codex') {
+    const defaultView = codexDefaultView();
+    state.codexDate = defaultView === 'today' ? getTodayKey() : '';
+    if (state.codexDate) state.calendarMonth = state.codexDate.slice(0, 7);
     renderCodex();
     if (refresh) {
       try {
@@ -1783,13 +1967,37 @@ function bindStaticEvents() {
     }
   });
 
-  $('codexSort')?.querySelectorAll('.codex-tool-btn').forEach((btn) => {
+  $('codexSort')?.querySelectorAll('.codex-tool-btn[data-sort]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.codexSort = btn.dataset.sort || 'default';
-      $('codexSort')?.querySelectorAll('.codex-tool-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      if (state.codexSort === 'default') state.codexSortReverse = false;
+      $('codexSort')?.querySelectorAll('.codex-tool-btn[data-sort]').forEach((b) => b.classList.toggle('active', b === btn));
+      const reverseBtn = $('codexSortReverseBtn');
+      if (reverseBtn) {
+        reverseBtn.classList.toggle('hidden', state.codexSort === 'default');
+        reverseBtn.classList.toggle('active', state.codexSort !== 'default' && !!state.codexSortReverse);
+      }
       if (state.page === 'codex') renderCodex();
     });
   });
+  $('codexSortReverseBtn')?.addEventListener('click', () => {
+    if (state.codexSort === 'default') return;
+    state.codexSortReverse = !state.codexSortReverse;
+    $('codexSortReverseBtn')?.classList.toggle('active', state.codexSortReverse);
+    if (state.page === 'codex') renderCodex();
+  });
+  $('codexAllFishBtn')?.addEventListener('click', () => setCodexDate(''));
+  $('codexViewSelectBtn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    openCodexViewDropdown();
+  });
+  $('codexTodayBtn')?.addEventListener('click', () => setCodexDate(getTodayKey()));
+  $('codexClearDayBtn')?.addEventListener('click', () => clearDayCatches(state.codexDate));
+  $('codexImportBtn')?.addEventListener('click', importCodexBackup);
+  $('codexExportBtn')?.addEventListener('click', exportCodexBackup);
+  $('codexClearBtn')?.addEventListener('click', clearCodex);
+  $('codexClearHistoryBtn')?.addEventListener('click', clearHistoryCatches);
+  $('updateBtn')?.addEventListener('click', onUpdateButtonClick);
   $('codexSearchInput')?.addEventListener('input', (e) => {
     state.codexSearch = e.target.value || '';
     if (state.page === 'codex') renderCodex();
@@ -1867,6 +2075,13 @@ function bindStaticEvents() {
         state.codexSearch = '';
         resetCodexFilters();
       }
+      return;
+    }
+    const qDot = e.target.closest('[data-card-quality]');
+    if (qDot) {
+      e.stopPropagation();
+      const card = qDot.closest('.codex-fish-card');
+      if (card?.dataset.fishName) toggleCardQuality(card.dataset.fishName, qDot.dataset.cardQuality);
       return;
     }
     const card = e.target.closest('.codex-fish-card');
@@ -1963,6 +2178,165 @@ function bindStaticEvents() {
   setInterval(updateTimerDisplay, 250);
 }
 
+async function exportCodexBackup() {
+  try {
+    const path = await call('export_codex_backup');
+    toast(`图鉴和每日钓获已导出到：${path}`, 'success', 4800);
+  } catch (e) {
+    const msg = errMsg(e);
+    if (msg.includes('取消')) toast('已取消导出', 'info', 1800);
+    else toast(`导出图鉴失败：${msg}`, 'error', 3400);
+  }
+}
+
+async function clearCodex() {
+  const ok = await openModal({
+    title: '清除图鉴',
+    message: '仅清除全部鱼类的图鉴点亮状态、品质与图鉴最大重量，不会删除今天或历史日期的钓获记录（日期里的鱼保持不变）。此操作无法恢复，建议先导出备份，确定清除吗？',
+    confirmText: '确认清除图鉴',
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    const history = await call('clear_codex');
+    applyCatchHistory(history || {});
+    if (state.page === 'codex') renderCodex();
+    toast('图鉴已清除，每日钓获记录已保留', 'success', 2400);
+  } catch (e) {
+    toast(`清除图鉴失败：${errMsg(e)}`, 'error');
+  }
+}
+
+async function clearDayCatches(date) {
+  const target = date || state.codexDate;
+  if (!target) return;
+  const dateLabel = formatDailyDate(target);
+  const ok = await openModal({
+    title: '清除当日钓获',
+    message: `仅清除 ${dateLabel} 这一天的钓获记录：鱼种、次数、品质次数和当日最大重量；不会影响图鉴点亮状态，也不会影响其他日期的钓获记录。此操作无法恢复，确定清除吗？`,
+    confirmText: '确认清除当日钓获',
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    const history = await call('clear_day_catches', { date: target });
+    applyCatchHistory(history || {});
+    if (state.page === 'codex') renderCodex();
+    toast(`${dateLabel} 的钓获已清除，图鉴保持不变`, 'success', 2400);
+  } catch (e) {
+    toast(`清除当日钓获失败：${errMsg(e)}`, 'error');
+  }
+}
+
+async function clearHistoryCatches() {
+  const ok = await openModal({
+    title: '清除历史钓获',
+    message: '将清除所有日期（包含今天）的钓获记录：鱼种、次数、品质次数和重量；图鉴的点亮状态和最大重量保持不变。此操作无法恢复，建议先导出备份，确定清除吗？',
+    confirmText: '确认清除历史钓获',
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    const history = await call('clear_catch_history');
+    applyCatchHistory(history || {});
+    if (state.page === 'codex') renderCodex();
+    toast('历史钓获已清除，图鉴保持不变', 'success', 2400);
+  } catch (e) {
+    toast(`清除历史钓获失败：${errMsg(e)}`, 'error');
+  }
+}
+
+async function importCodexBackup() {
+  const ok = await openModal({
+    title: '恢复图鉴备份',
+    message: '导入备份将覆盖当前全部图鉴点亮状态、最大重量，以及每日钓获记录（各日期里的钓到鱼也会一起恢复），确定继续吗？',
+    confirmText: '选择备份文件',
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    const history = await call('import_codex_backup');
+    applyCatchHistory(history || {});
+    if (state.page === 'codex') renderCodex();
+    toast('图鉴已从备份恢复', 'success', 2400);
+  } catch (e) {
+    const msg = errMsg(e);
+    if (msg.includes('取消')) toast('已取消选择备份文件', 'info', 1800);
+    else toast(`导入图鉴失败：${msg}`, 'error', 3400);
+  }
+}
+
+function renderUpdateIndicator() {
+  const info = state.updateInfo;
+  const btn = $('updateBtn');
+  const dot = $('updateDot');
+  const text = $('updateBtnText');
+  if (!btn || !dot || !text) return;
+  const has = !!info?.has_update;
+  btn.classList.toggle('has-update', has);
+  btn.classList.toggle('updating', false);
+  dot.classList.toggle('hidden', !has);
+  if (has) {
+    text.textContent = '发现新版本';
+    btn.dataset.tip = `发现新版本 v${info.latest_version}，点击更新`;
+  } else {
+    text.textContent = '检查更新';
+    btn.dataset.tip = '检查 GitHub Release 更新';
+  }
+}
+
+async function checkForUpdates(manual = false) {
+  if (ui.updateChecking) return state.updateInfo;
+  ui.updateChecking = true;
+  try {
+    const info = await call('check_update');
+    state.updateInfo = info || null;
+    renderUpdateIndicator();
+    if (manual) {
+      if (info?.has_update) toast(`发现新版本 v${info.latest_version}`, 'info', 2400);
+      else toast(`当前已是最新版本 v${info?.current_version || ''}`.trim(), 'success', 1800);
+    }
+    return info;
+  } catch (e) {
+    if (manual) toast(`检查更新失败：${errMsg(e)}`, 'error', 3200);
+    return null;
+  } finally {
+    ui.updateChecking = false;
+  }
+}
+
+async function onUpdateButtonClick() {
+  let info = state.updateInfo;
+  if (!info || !info.has_update) {
+    info = await checkForUpdates(true);
+    if (!info || !info.has_update) return;
+  }
+  if (!info.has_update) return;
+  if (!info.download_url) {
+    toast('该版本暂未提供可下载的 exe 文件', 'error', 2600);
+    return;
+  }
+  const note = String(info.notes || '').replace(/\s+/g, ' ').trim().slice(0, 180);
+  const ok = await openModal({
+    title: `发现新版本 v${info.latest_version}`,
+    message: `当前版本 v${info.current_version}。${note ? `${note} ` : ''}是否下载并自动更新？`,
+    confirmText: '下载并更新',
+  });
+  if (!ok) return;
+  const btn = $('updateBtn');
+  const text = $('updateBtnText');
+  btn?.classList.add('updating');
+  if (text) text.textContent = '更新中...';
+  try {
+    await call('install_update', { version: info.latest_version, url: info.download_url });
+    toast('更新已下载，程序即将重启完成更新', 'success', 2600);
+  } catch (e) {
+    btn?.classList.remove('updating');
+    renderUpdateIndicator();
+    toast(`更新失败：${errMsg(e)}`, 'error', 3600);
+  }
+}
+
 async function setupListeners() {
   try {
     await listen('log', (event) => {
@@ -2024,10 +2398,16 @@ async function init() {
   renderFish();
   renderGlobal();
   renderLogs();
-  renderCodex();
   await switchPage('control', false);
   applyStatus(boot.status || '已停止', boot.paused);
   await setupListeners();
+  renderUpdateIndicator();
+  if (state.config?.global_settings?.auto_update !== false) {
+    setTimeout(() => checkForUpdates(false), 2800);
+  }
+  setInterval(() => {
+    if (state.config?.global_settings?.auto_update !== false) checkForUpdates(false);
+  }, 6 * 60 * 60 * 1000);
 }
 
 init();

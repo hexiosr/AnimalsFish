@@ -106,6 +106,52 @@ impl AppCore {
         Self::history_view(&history)
     }
 
+    pub fn export_catch_history_json(&self) -> Result<String, String> {
+        let history = self.catch_history.lock().unwrap().clone();
+        history.to_backup_json()
+    }
+
+    pub fn replace_catch_history(&self, history: CatchHistory) -> CatchHistoryView {
+        let payload = {
+            let mut guard = self.catch_history.lock().unwrap();
+            *guard = history;
+            guard.save();
+            Self::history_view(&guard)
+        };
+        let _ = self.app.emit("catch-history", payload.clone());
+        payload
+    }
+
+    pub fn clear_codex(&self) -> CatchHistoryView {
+        let payload = {
+            let mut history = self.catch_history.lock().unwrap();
+            history.clear_codex();
+            Self::history_view(&history)
+        };
+        let _ = self.app.emit("catch-history", payload.clone());
+        payload
+    }
+
+    pub fn clear_day_catches(&self, date: &str) -> CatchHistoryView {
+        let payload = {
+            let mut history = self.catch_history.lock().unwrap();
+            history.clear_day_catches(date);
+            Self::history_view(&history)
+        };
+        let _ = self.app.emit("catch-history", payload.clone());
+        payload
+    }
+
+    pub fn clear_history_catches(&self) -> CatchHistoryView {
+        let payload = {
+            let mut history = self.catch_history.lock().unwrap();
+            history.clear_history_catches();
+            Self::history_view(&history)
+        };
+        let _ = self.app.emit("catch-history", payload.clone());
+        payload
+    }
+
     pub fn log(&self, msg: impl Into<String>) {
         let m = msg.into();
         if let Ok(mut logs) = self.logs.lock() {

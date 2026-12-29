@@ -7,12 +7,19 @@ mod vision;
 mod worker;
 
 use core::AppCore;
-use model::{CatchHistoryView, ConfigData, FishCatalogEntry, GlobalSettings, Preset};
+use model::{CatchHistory, CatchHistoryView, ConfigData, FishCatalogEntry, GlobalSettings, Preset};
 use serde::Serialize;
 use std::collections::HashMap;
+use std::process::Command;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use tauri::{Manager, State, WebviewWindow};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
+
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 #[derive(Serialize)]
 struct Bootstrap {
@@ -25,6 +32,16 @@ struct Bootstrap {
     fish_rarities: HashMap<String, u8>,
     fish_catalog: Vec<FishCatalogEntry>,
     catch_history: CatchHistoryView,
+}
+
+#[derive(Serialize)]
+struct UpdateInfo {
+    current_version: String,
+    latest_version: String,
+    has_update: bool,
+    notes: String,
+    html_url: String,
+    download_url: String,
 }
 
 #[tauri::command]
@@ -69,6 +86,385 @@ fn set_fish_max_weight(
     state
         .set_fish_max_weight(&fish_name, weight)
         .ok_or_else(|| "保存最大重量失败".to_string())
+}
+
+fn version_tuple(raw: &str) -> (u64, u64, u64) {
+    let core = raw
+        .trim()
+        .trim_start_matches(|c: char| c == 'v' || c == 'V')
+        .split(|c: char| c == '-' || c == '+')
+        .next()
+        .unwrap_or("");
+    let mut it = core.split('.').map(|part| part.parse::<u64>().unwrap_or(0));
+    (
+        it.next().unwrap_or(0),
+        it.next().unwrap_or(0),
+        it.next().unwrap_or(0),
+    )
+}
+
+fn read_reg_value(name: &str) -> Option<String> {
+    let mut cmd = Command::new("reg.exe");
+    cmd.args([
+        "query",
+        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+        "/v",
+        name,
+    ]);
+    #[cfg(windows)]
+    {
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let output = cmd.output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    for line in text.lines() {
+        if line.contains(name) {
+            if let Some(last) = line.split_whitespace().last() {
+                let value = last.trim().to_string();
+                if !value.is_empty() {
+                    return Some(value);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn system_proxy() -> Option<String> {
+    for key in ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"] {
+        if let Ok(value) = std::env::var(key) {
+            let value = value.trim().to_string();
+            if !value.is_empty() {
+                return Some(value);
+            }
+        }
+    }
+    #[cfg(windows)]
+    {
+        let enabled = read_reg_value("ProxyEnable")
+            .map(|v| v == "0x1" || v == "1")
+            .unwrap_or(false);
+        if enabled {
+            if let Some(server) = read_reg_value("ProxyServer") {
+                let lower = server.to_ascii_lowercase();
+                let candidate = if let Some(idx) = lower.find("https=") {
+                    server[idx + 6..].split(';').next().unwrap_or("")
+                } else if let Some(idx) = lower.find("socks=") {
+                    let value = server[idx + 6..].split(';').next().unwrap_or("").trim();
+                    if value.is_empty() {
+                        ""
+                    } else {
+                        return Some(if value.contains("://") {
+                            value.to_string()
+                        } else {
+                            format!("socks5h://{value}")
+                        });
+                    }
+                } else if let Some(idx) = lower.find("http=") {
+                    server[idx + 5..].split(';').next().unwrap_or("")
+                } else {
+                    server.as_str()
+                };
+                let candidate = candidate.trim();
+                if !candidate.is_empty() {
+                    return Some(if candidate.contains("://") {
+                        candidate.to_string()
+                    } else {
+                        format!("http://{candidate}")
+                    });
+                }
+            }
+        }
+    }
+    None
+}
+
+#[tauri::command(async)]
+fn check_update() -> Result<UpdateInfo, String> {
+    let api = "https://api.github.com/repos/hexiosr/AnimalsFish/releases/latest";
+    let mut cmd = Command::new("curl.exe");
+    cmd.args([
+        "-sS",
+        "-L",
+        "--max-time",
+        "15",
+        "-H",
+        "User-Agent: AnimalsFish",
+        "-H",
+        "Accept: application/vnd.github+json",
+        api,
+    ]);
+    if let Some(proxy) = system_proxy() {
+        cmd.arg("-x").arg(proxy);
+    }
+    #[cfg(windows)]
+    {
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let output = cmd.output().map_err(|e| format!("无法启动更新检查：{e}"))?;
+    if !output.status.success() {
+        let err = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if err.is_empty() { "检查更新失败".into() } else { format!("检查更新失败：{err}") });
+    }
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .map_err(|e| format!("解析 Release 信息失败：{e}"))?;
+    let latest_version = value
+        .get("tag_name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .trim_start_matches(|c: char| c == 'v' || c == 'V')
+        .to_string();
+    if latest_version.is_empty() {
+        return Err("未获取到最新 Release 版本".into());
+    }
+    let current_version = env!("CARGO_PKG_VERSION").to_string();
+    let has_update = version_tuple(&latest_version) > version_tuple(&current_version);
+    let mut download_url = String::new();
+    if let Some(assets) = value.get("assets").and_then(|v| v.as_array()) {
+        for asset in assets {
+            let name = asset.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            if !name.to_ascii_lowercase().ends_with(".exe") {
+                continue;
+            }
+            let url = asset
+                .get("browser_download_url")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            if url.is_empty() {
+                continue;
+            }
+            if download_url.is_empty() {
+                download_url = url.to_string();
+            }
+            if name.to_ascii_lowercase().contains("win64") {
+                download_url = url.to_string();
+                break;
+            }
+        }
+    }
+    let notes = value
+        .get("body")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .take(1200)
+        .collect::<String>();
+    let html_url = value
+        .get("html_url")
+        .and_then(|v| v.as_str())
+        .unwrap_or("https://github.com/hexiosr/AnimalsFish/releases")
+        .to_string();
+    Ok(UpdateInfo {
+        current_version,
+        latest_version,
+        has_update,
+        notes,
+        html_url,
+        download_url,
+    })
+}
+
+#[tauri::command(async)]
+fn install_update(
+    app: AppHandle,
+    state: State<'_, Arc<AppCore>>,
+    version: String,
+    url: String,
+) -> Result<(), String> {
+    if !url.starts_with("https://github.com/hexiosr/AnimalsFish/releases/download/") {
+        return Err("更新下载地址无效".into());
+    }
+    let current_exe = std::env::current_exe().map_err(|e| format!("无法定位当前程序：{e}"))?;
+    let updates_dir = model::data_dir().join("updates");
+    std::fs::create_dir_all(&updates_dir).map_err(|e| e.to_string())?;
+    let safe_version: String = version
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        .collect();
+    if safe_version.is_empty() {
+        return Err("更新版本号无效".into());
+    }
+    let new_exe = updates_dir.join(format!("AnimalsFish-v{safe_version}-win64.exe"));
+    let _ = std::fs::remove_file(&new_exe);
+    let mut curl = Command::new("curl.exe");
+    curl.args(["-L", "--fail", "--silent", "--show-error", "--max-time", "300", "-o"])
+        .arg(&new_exe)
+        .arg(&url);
+    if let Some(proxy) = system_proxy() {
+        curl.arg("-x").arg(proxy);
+    }
+    #[cfg(windows)]
+    {
+        curl.creation_flags(CREATE_NO_WINDOW);
+    }
+    let output = curl.output().map_err(|e| format!("无法启动下载：{e}"))?;
+    if !output.status.success() {
+        let err = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if err.is_empty() { "下载更新失败".into() } else { format!("下载更新失败：{err}") });
+    }
+    let size = std::fs::metadata(&new_exe).map(|m| m.len()).unwrap_or(0);
+    if size < 1_000_000 {
+        let _ = std::fs::remove_file(&new_exe);
+        return Err("下载到的更新文件无效".into());
+    }
+    let script_path = updates_dir.join("apply_update.ps1");
+    let script = r#"param([int]$WaitPid, [string]$NewFile, [string]$Target)
+for ($i = 0; $i -lt 240; $i++) {
+  if (-not (Get-Process -Id $WaitPid -ErrorAction SilentlyContinue)) { break }
+  Start-Sleep -Milliseconds 250
+}
+Start-Sleep -Milliseconds 500
+for ($i = 0; $i -lt 20; $i++) {
+  try {
+    Copy-Item -LiteralPath $NewFile -Destination $Target -Force -ErrorAction Stop
+    Start-Process -FilePath $Target
+    exit 0
+  } catch { Start-Sleep -Milliseconds 500 }
+}
+exit 1
+"#;
+    std::fs::write(&script_path, script).map_err(|e| format!("写入更新脚本失败：{e}"))?;
+    let pid = std::process::id().to_string();
+    let mut ps = Command::new("powershell.exe");
+    ps.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File"])
+        .arg(&script_path)
+        .arg(&pid)
+        .arg(&new_exe)
+        .arg(&current_exe);
+    #[cfg(windows)]
+    {
+        ps.creation_flags(CREATE_NO_WINDOW);
+    }
+    ps.spawn().map_err(|e| format!("启动更新脚本失败：{e}"))?;
+    state.log("更新已下载，正在重启并应用更新...");
+    let app_handle = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(700));
+        app_handle.exit(0);
+    });
+    Ok(())
+}
+
+fn pick_codex_export_dir() -> Result<String, String> {
+    #[cfg(windows)]
+    {
+        let script = r#"
+Add-Type -AssemblyName System.Windows.Forms
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+$dialog.Description = '选择 AnimalsFish 图鉴备份导出位置'
+$dialog.ShowNewFolderButton = $true
+if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+  Write-Output $dialog.SelectedPath
+}
+"#;
+        let mut cmd = Command::new("powershell.exe");
+        cmd.args(["-NoProfile", "-STA", "-Command", script]);
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        let output = cmd.output().map_err(|e| format!("无法打开文件夹选择窗口：{e}"))?;
+        let dir = String::from_utf8_lossy(&output.stdout)
+            .trim()
+            .trim_start_matches('\u{feff}')
+            .trim()
+            .to_string();
+        if dir.is_empty() {
+            return Err("已取消选择导出文件夹".into());
+        }
+        Ok(dir)
+    }
+    #[cfg(not(windows))]
+    {
+        Err("当前系统暂不支持文件夹选择".into())
+    }
+}
+
+#[tauri::command]
+fn export_codex_backup(state: State<'_, Arc<AppCore>>) -> Result<String, String> {
+    let dir = pick_codex_export_dir()?;
+    let json = state.export_catch_history_json()?;
+    let dir = std::path::PathBuf::from(dir);
+    if !dir.is_dir() {
+        return Err("选择的导出位置不存在".into());
+    }
+    let path = dir.join(format!(
+        "AnimalsFish_图鉴备份_{}.json",
+        vision::chrono_like_timestamp()
+    ));
+    std::fs::write(&path, json.as_bytes()).map_err(|e| format!("保存图鉴备份失败：{e}"))?;
+    state.log(format!("已导出图鉴备份: {}", path.display()));
+    Ok(path.to_string_lossy().to_string())
+}
+
+fn pick_codex_backup_file() -> Result<String, String> {
+    #[cfg(windows)]
+    {
+        let script = r#"
+Add-Type -AssemblyName System.Windows.Forms
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$dialog = New-Object System.Windows.Forms.OpenFileDialog
+$dialog.Title = '选择 AnimalsFish 图鉴备份'
+$dialog.Filter = 'AnimalsFish 图鉴备份 (*.json)|*.json|所有文件 (*.*)|*.*'
+$dialog.Multiselect = $false
+if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+  Write-Output $dialog.FileName
+}
+"#;
+        let mut cmd = Command::new("powershell.exe");
+        cmd.args(["-NoProfile", "-STA", "-Command", script]);
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        let output = cmd.output().map_err(|e| format!("无法打开文件选择窗口：{e}"))?;
+        let path = String::from_utf8_lossy(&output.stdout)
+            .trim()
+            .trim_start_matches('\u{feff}')
+            .trim()
+            .to_string();
+        if path.is_empty() {
+            return Err("已取消选择备份文件".into());
+        }
+        Ok(path)
+    }
+    #[cfg(not(windows))]
+    {
+        Err("当前系统暂不支持文件选择".into())
+    }
+}
+
+#[tauri::command]
+fn clear_codex(state: State<'_, Arc<AppCore>>) -> CatchHistoryView {
+    let view = state.clear_codex();
+    state.log("已清除图鉴点亮状态与图鉴最大重量（保留每日钓获记录）");
+    view
+}
+
+#[tauri::command]
+fn clear_day_catches(state: State<'_, Arc<AppCore>>, date: String) -> CatchHistoryView {
+    let view = state.clear_day_catches(&date);
+    state.log(format!("已清除 {date} 的钓获记录（图鉴保持不变）"));
+    view
+}
+
+#[tauri::command]
+fn clear_catch_history(state: State<'_, Arc<AppCore>>) -> CatchHistoryView {
+    let view = state.clear_history_catches();
+    state.log("已清除全部日期的钓获记录（图鉴保持不变）");
+    view
+}
+
+#[tauri::command]
+fn import_codex_backup(state: State<'_, Arc<AppCore>>) -> Result<CatchHistoryView, String> {
+    let path = pick_codex_backup_file()?;
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("读取备份文件失败：{e}"))?;
+    let history = CatchHistory::from_backup_json(&text)?;
+    let view = state.replace_catch_history(history);
+    state.log(format!("已恢复图鉴备份: {path}"));
+    Ok(view)
 }
 
 #[tauri::command]
@@ -370,6 +766,13 @@ pub fn run() {
             get_catch_history,
             set_fish_qualities,
             set_fish_max_weight,
+            check_update,
+            install_update,
+            export_codex_backup,
+            import_codex_backup,
+            clear_codex,
+            clear_day_catches,
+            clear_catch_history,
             save_preset,
             reset_preset_defaults,
             switch_preset,
