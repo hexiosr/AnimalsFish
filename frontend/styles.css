@@ -139,29 +139,6 @@ html[data-theme="dark"] .aurora-a { background: radial-gradient(circle, rgba(86,
 html[data-theme="dark"] .aurora-b { background: radial-gradient(circle, rgba(26, 150, 190, 0.55), transparent 66%); }
 html[data-theme="dark"] .aurora-c { background: radial-gradient(circle, rgba(180, 60, 140, 0.50), transparent 66%); }
 
-/* ---------- full-window watermark ---------- */
-.watermark-layer {
-  position: fixed;
-  inset: 0;
-  width: 100vw;
-  height: 100vh;
-  z-index: 20;
-  pointer-events: none;
-  color: #334155;
-  opacity: 0.085;
-}
-html[data-theme="dark"] .watermark-layer {
-  color: #e2e8f0;
-  opacity: 0.07;
-}
-.watermark-layer .wm-text {
-  fill: currentColor;
-  font-family: "Noto Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
-  font-size: 17px;
-  font-weight: 700;
-  letter-spacing: 3px;
-}
-
 /* ---------- title bar ---------- */
 .titlebar {
   position: relative;
