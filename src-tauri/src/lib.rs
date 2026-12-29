@@ -350,74 +350,41 @@ exit 1
     Ok(())
 }
 
-fn pick_codex_export_dir() -> Result<String, String> {
+fn pick_codex_backup_path(save: bool, default_name: &str) -> Result<String, String> {
     #[cfg(windows)]
     {
-        let script = r#"
+        let title = if save {
+            "导出 AnimalsFish 图鉴备份"
+        } else {
+            "选择 AnimalsFish 图鉴备份"
+        };
+        let dialog_kind = if save {
+            "SaveFileDialog"
+        } else {
+            "OpenFileDialog"
+        };
+        let default_name = default_name.replace('\'', "''");
+        let script = format!(
+            r#"
 Add-Type -AssemblyName System.Windows.Forms
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$dialog = New-Object System.Windows.Forms.FolderBrowserDialog
-$dialog.Description = '选择 AnimalsFish 图鉴备份导出位置'
-$dialog.ShowNewFolderButton = $true
-if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
-  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-  Write-Output $dialog.SelectedPath
-}
-"#;
-        let mut cmd = Command::new("powershell.exe");
-        cmd.args(["-NoProfile", "-STA", "-Command", script]);
-        cmd.creation_flags(CREATE_NO_WINDOW);
-        let output = cmd.output().map_err(|e| format!("无法打开文件夹选择窗口：{e}"))?;
-        let dir = String::from_utf8_lossy(&output.stdout)
-            .trim()
-            .trim_start_matches('\u{feff}')
-            .trim()
-            .to_string();
-        if dir.is_empty() {
-            return Err("已取消选择导出文件夹".into());
-        }
-        Ok(dir)
-    }
-    #[cfg(not(windows))]
-    {
-        Err("当前系统暂不支持文件夹选择".into())
-    }
-}
-
-#[tauri::command]
-fn export_codex_backup(state: State<'_, Arc<AppCore>>) -> Result<String, String> {
-    let dir = pick_codex_export_dir()?;
-    let json = state.export_catch_history_json()?;
-    let dir = std::path::PathBuf::from(dir);
-    if !dir.is_dir() {
-        return Err("选择的导出位置不存在".into());
-    }
-    let path = dir.join(format!(
-        "AnimalsFish_图鉴备份_{}.json",
-        vision::chrono_like_timestamp()
-    ));
-    std::fs::write(&path, json.as_bytes()).map_err(|e| format!("保存图鉴备份失败：{e}"))?;
-    state.log(format!("已导出图鉴备份: {}", path.display()));
-    Ok(path.to_string_lossy().to_string())
-}
-
-fn pick_codex_backup_file() -> Result<String, String> {
-    #[cfg(windows)]
-    {
-        let script = r#"
-Add-Type -AssemblyName System.Windows.Forms
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$dialog = New-Object System.Windows.Forms.OpenFileDialog
-$dialog.Title = '选择 AnimalsFish 图鉴备份'
+$dialog = New-Object System.Windows.Forms.{dialog_kind}
+$dialog.Title = '{title}'
 $dialog.Filter = 'AnimalsFish 图鉴备份 (*.json)|*.json|所有文件 (*.*)|*.*'
-$dialog.Multiselect = $false
-if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+if ($dialog -is [System.Windows.Forms.SaveFileDialog]) {{
+  $dialog.DefaultExt = 'json'
+  $dialog.AddExtension = $true
+  $dialog.OverwritePrompt = $true
+  $dialog.FileName = '{default_name}'
+}}
+if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{
   [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
   Write-Output $dialog.FileName
-}
-"#;
+}}
+"#
+        );
         let mut cmd = Command::new("powershell.exe");
-        cmd.args(["-NoProfile", "-STA", "-Command", script]);
+        cmd.args(["-NoProfile", "-STA", "-Command", &script]);
         cmd.creation_flags(CREATE_NO_WINDOW);
         let output = cmd.output().map_err(|e| format!("无法打开文件选择窗口：{e}"))?;
         let path = String::from_utf8_lossy(&output.stdout)
@@ -426,7 +393,11 @@ if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
             .trim()
             .to_string();
         if path.is_empty() {
-            return Err("已取消选择备份文件".into());
+            return Err(if save {
+                "已取消选择导出位置".into()
+            } else {
+                "已取消选择备份文件".into()
+            });
         }
         Ok(path)
     }
@@ -434,6 +405,25 @@ if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
     {
         Err("当前系统暂不支持文件选择".into())
     }
+}
+
+#[tauri::command]
+fn export_codex_backup(state: State<'_, Arc<AppCore>>) -> Result<String, String> {
+    let default_name = format!(
+        "AnimalsFish_图鉴备份_{}.json",
+        vision::chrono_like_timestamp()
+    );
+    let path = pick_codex_backup_path(true, &default_name)?;
+    let json = state.export_catch_history_json()?;
+    let path = std::path::PathBuf::from(path);
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() && !parent.is_dir() {
+            return Err("选择的导出位置不存在".into());
+        }
+    }
+    std::fs::write(&path, json.as_bytes()).map_err(|e| format!("保存图鉴备份失败：{e}"))?;
+    state.log(format!("已导出图鉴备份: {}", path.display()));
+    Ok(path.to_string_lossy().to_string())
 }
 
 #[tauri::command]
@@ -459,7 +449,7 @@ fn clear_catch_history(state: State<'_, Arc<AppCore>>) -> CatchHistoryView {
 
 #[tauri::command]
 fn import_codex_backup(state: State<'_, Arc<AppCore>>) -> Result<CatchHistoryView, String> {
-    let path = pick_codex_backup_file()?;
+    let path = pick_codex_backup_path(false, "")?;
     let text = std::fs::read_to_string(&path).map_err(|e| format!("读取备份文件失败：{e}"))?;
     let history = CatchHistory::from_backup_json(&text)?;
     let view = state.replace_catch_history(history);

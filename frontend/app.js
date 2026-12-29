@@ -553,8 +553,8 @@ function codexDefaultView() {
 function openCodexViewDropdown() {
   const current = codexDefaultView();
   const items = [
-    { value: 'all', label: '全部鱼类', hint: '进入图鉴时默认查看', selected: current === 'all' },
-    { value: 'today', label: '今日钓获', hint: '进入图鉴时默认查看', selected: current === 'today' },
+    { value: 'all', label: '全部鱼类', selected: current === 'all' },
+    { value: 'today', label: '今日钓获', selected: current === 'today' },
   ];
   openDropdown(
     $('codexViewSelectBtn'),
