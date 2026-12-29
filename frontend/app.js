@@ -1261,8 +1261,6 @@ function renderCodex() {
     $('codexStat1Value').textContent = `${collectedSpecies}/${totalSpecies}`;
     $('codexStat2Label').textContent = '品质进度';
     $('codexStat2Value').textContent = `${qualityCount}/${totalSpecies * QUALITY_NAMES.length}`;
-    $('codexModePill').textContent = '全部鱼类';
-    $('codexSubtitle').textContent = '图鉴记录点亮品质与最大重量；每日钓到的鱼请切换日期单独查看';
     $('codexDateBtnText').textContent = '选择日期';
   }
   if (isDayView) {
@@ -1271,10 +1269,6 @@ function renderCodex() {
     $('codexStat1Value').textContent = String(dayEntriesUnfiltered.length);
     $('codexStat2Label').textContent = '当日钓获';
     $('codexStat2Value').textContent = String(total);
-    $('codexModePill').textContent = '钓到鱼';
-    $('codexSubtitle').textContent = dayEntriesUnfiltered.length
-      ? `${formatDailyDate(state.codexDate)} 共钓到 ${dayEntriesUnfiltered.length} 种鱼，按品质分别统计（仅钓获记录，与图鉴分离）`
-      : `${formatDailyDate(state.codexDate)} 没有钓获记录，点击日期可切换查看`;
     $('codexDateBtnText').textContent = formatDailyDate(state.codexDate);
   }
   const daySummary = $('codexDaySummary');
@@ -1312,12 +1306,13 @@ function renderCodex() {
       daySummary.classList.add('hidden');
     }
   }
-  const dateBtn = $('codexDateBtn');
-  if (dateBtn) dateBtn.classList.toggle('active', isDayView);
-  $('codexAllFishBtn')?.classList.toggle('active', !isDayView);
   const todayKey = getTodayKey();
+  const isTodayView = isDayView && state.codexDate === todayKey;
+  const dateBtn = $('codexDateBtn');
+  if (dateBtn) dateBtn.classList.toggle('active', isDayView && !isTodayView);
+  $('codexAllFishBtn')?.classList.toggle('active', !isDayView);
   const todayBtn = $('codexTodayBtn');
-  if (todayBtn) todayBtn.classList.toggle('active', state.codexDate === todayKey);
+  if (todayBtn) todayBtn.classList.toggle('active', isTodayView);
   const viewText = $('codexViewSelectText');
   if (viewText) {
     viewText.textContent = codexDefaultView() === 'today' ? '今日钓获' : '全部鱼类';
