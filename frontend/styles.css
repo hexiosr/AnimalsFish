@@ -161,6 +161,39 @@ html[data-theme="dark"] .aurora-c { background: radial-gradient(circle, rgba(180
   height: 100%;
   align-items: stretch;
 }
+.titlebar-theme {
+  display: flex;
+  align-items: center;
+  align-self: center;
+  height: 28px;
+  padding: 2px;
+  margin-right: 8px;
+  gap: 2px;
+  border-radius: 10px;
+  background: var(--segment-bg);
+  border: 1px solid var(--pill-border);
+  box-shadow: var(--pill-shadow);
+}
+.titlebar-theme-btn {
+  height: 22px;
+  padding: 0 9px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+.titlebar-theme-btn:hover { color: var(--text-strong); background: var(--hover-bg); }
+.titlebar-theme-btn.active {
+  color: var(--text-strong);
+  background: var(--segment-active);
+  font-weight: 600;
+  box-shadow: var(--segment-active-shadow);
+}
 .titlebar-btn {
   width: 44px;
   border: none;

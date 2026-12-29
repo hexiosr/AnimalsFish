@@ -19,6 +19,11 @@
         <button class="titlebar-tab" type="button" data-page="codex">图鉴</button>
       </nav>
       <div class="titlebar-actions">
+        <div class="titlebar-theme" id="titlebarTheme" role="group" aria-label="主题切换">
+          <button class="titlebar-theme-btn" type="button" data-theme-mode="System" data-tip="主题：跟随系统">跟随系统</button>
+          <button class="titlebar-theme-btn" type="button" data-theme-mode="Light" data-tip="主题：亮色">亮色</button>
+          <button class="titlebar-theme-btn" type="button" data-theme-mode="Dark" data-tip="主题：暗黑">暗黑</button>
+        </div>
         <button class="titlebar-btn pin-btn" id="pinBtn" title="置顶窗口" aria-label="置顶窗口">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6l1 6 3 3v2h-5v6l-2 1-2-1v-6H5v-2l3-3 1-6z"/></svg>
         </button>
@@ -58,19 +63,15 @@
           </button>
         </div>
 
-        <div class="banner-field theme-field">
-          <span class="field-label">主题</span>
-          <div class="segment" id="themeSegment">
-            <button class="segment-item" data-theme-mode="System">跟随系统</button>
-            <button class="segment-item" data-theme-mode="Light">亮色</button>
-            <button class="segment-item" data-theme-mode="Dark">暗黑</button>
-          </div>
-        </div>
-
         <div class="banner-field debug-field">
           <span class="field-label">调试</span>
           <button class="switch" id="debugSwitch" aria-label="调试" data-tip="开启后可设置调试截图快捷键"></button>
           <button class="key-pill debug-key" id="debugHotkeyBtn" data-tip="点击后按下快捷键绑定调试截图"></button>
+        </div>
+
+        <div class="banner-field auto-update-field">
+          <span class="field-label" data-tip="启动时自动检查 GitHub Release，发现新版本会在底部显示红点">自动更新</span>
+          <button class="switch" id="autoUpdateSwitch" aria-label="自动更新"></button>
         </div>
       </div>
 
@@ -201,7 +202,7 @@
         </button>
         <span class="footer-sep" aria-hidden="true"></span>
         <button class="footer-update-btn" id="updateBtn" type="button" data-tip="检查 GitHub Release 更新">
-          <span class="footer-version" id="footerVersion">v1.1.2</span>
+          <span class="footer-version" id="footerVersion">v1.1.3</span>
           <span class="footer-update-text" id="updateBtnText">检查更新</span>
           <span class="update-dot hidden" id="updateDot" aria-hidden="true"></span>
         </button>

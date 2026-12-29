@@ -1,4 +1,5 @@
 pub mod embedded;
+mod codex;
 mod core;
 mod input;
 mod model;
@@ -89,6 +90,108 @@ fn set_fish_max_weight(
     state
         .set_fish_max_weight(&fish_name, weight)
         .ok_or_else(|| "保存最大重量失败".to_string())
+}
+
+#[derive(Serialize)]
+struct QualityToggleResult {
+    history: CatchHistoryView,
+    unlocked: bool,
+}
+
+fn catch_history_view(history: &CatchHistory) -> CatchHistoryView {
+    CatchHistoryView {
+        today: model::local_date_key(),
+        days: history.days.clone(),
+        max_weights: history.max_weights.clone(),
+        selected_qualities: history.selected_qualities.clone(),
+    }
+}
+
+#[tauri::command]
+fn get_codex_view(
+    state: State<'_, Arc<AppCore>>,
+    query: codex::CodexQuery,
+) -> codex::CodexView {
+    let catalog = state.ocr.fish_catalog();
+    let history = state.catch_history.lock().unwrap();
+    codex::build_codex_view(&history, &catalog, &query)
+}
+
+#[tauri::command]
+fn get_codex_filter_options(state: State<'_, Arc<AppCore>>) -> codex::CodexFilterOptions {
+    let catalog = state.ocr.fish_catalog();
+    codex::filter_options(&catalog)
+}
+
+#[tauri::command]
+fn get_codex_fish_detail(
+    state: State<'_, Arc<AppCore>>,
+    fish_name: String,
+    date: String,
+) -> Option<codex::CodexFishDetail> {
+    let catalog = state.ocr.fish_catalog();
+    let history = state.catch_history.lock().unwrap();
+    codex::fish_detail(&history, &catalog, &fish_name, &date)
+}
+
+#[tauri::command]
+fn toggle_fish_quality(
+    state: State<'_, Arc<AppCore>>,
+    fish_name: String,
+    quality: String,
+) -> Result<QualityToggleResult, String> {
+    let catalog = state.ocr.fish_catalog();
+    let (history_view, unlocked) = {
+        let mut history = state.catch_history.lock().unwrap();
+        let mut current = codex::effective_qualities(&history, &catalog, &fish_name);
+        let quality = quality.trim();
+        let unlocked = if let Some(pos) = current.iter().position(|q| q == quality) {
+            current.remove(pos);
+            false
+        } else {
+            let Some(normalized) = model::normalize_quality(quality) else {
+                return Err("无效的品质".into());
+            };
+            current.push(normalized.to_string());
+            true
+        };
+        if !history.set_selected_qualities(&fish_name, &current) {
+            return Err("保存品质失败".into());
+        }
+        (catch_history_view(&history), unlocked)
+    };
+    let _ = state.app.emit("catch-history", history_view.clone());
+    Ok(QualityToggleResult {
+        history: history_view,
+        unlocked,
+    })
+}
+
+#[tauri::command]
+fn toggle_all_fish_qualities(
+    state: State<'_, Arc<AppCore>>,
+    fish_name: String,
+) -> Result<QualityToggleResult, String> {
+    let catalog = state.ocr.fish_catalog();
+    let (history_view, unlocked) = {
+        let mut history = state.catch_history.lock().unwrap();
+        let current = codex::effective_qualities(&history, &catalog, &fish_name);
+        let all_selected = current.len() == model::QUALITY_ORDER.len();
+        let next: Vec<String> = if all_selected {
+            Vec::new()
+        } else {
+            model::QUALITY_ORDER.iter().map(|q| (*q).to_string()).collect()
+        };
+        if !history.set_selected_qualities(&fish_name, &next) {
+            return Err("保存品质失败".into());
+        }
+        (catch_history_view(&history), !all_selected)
+    };
+    let _ = state.app.emit("catch-history", history_view.clone());
+    Ok(QualityToggleResult {
+        history: history_view,
+        unlocked,
+    })
 }
 
 fn version_tuple(raw: &str) -> (u64, u64, u64) {
@@ -904,6 +1007,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_bootstrap,
             get_catch_history,
+            get_codex_view,
+            get_codex_filter_options,
+            get_codex_fish_detail,
+            toggle_fish_quality,
+            toggle_all_fish_qualities,
             set_fish_qualities,
             set_fish_max_weight,
             check_update,
