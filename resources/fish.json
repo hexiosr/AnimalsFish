@@ -2550,7 +2550,7 @@
   {
     "name": "奇虾",
     "name_tw": "奇蝦",
-    "type": "池钓重竿",
+    "type": "池塘重竿",
     "rarity_level": 4,
     "locations": [
       {
@@ -2569,7 +2569,7 @@
             "season": [
               "秋季"
             ],
-            "rarity": "池钓重竿"
+            "rarity": "池塘重竿"
           }
         ]
       }

@@ -570,7 +570,6 @@ pub fn filter_options(catalog: &[FishCatalogEntry]) -> CodexFilterOptions {
         "路亚重竿",
         "池塘轻竿",
         "池塘重竿",
-        "池钓重竿",
         "冰钓轻竿",
         "冰钓重竿",
     ];

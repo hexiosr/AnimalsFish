@@ -82,11 +82,11 @@ function escapeHtml(v) {
     .replaceAll("'", '&#39;');
 }
 
-function toast(message, type = 'success', duration = 2400) {
+function toast(message, type = 'success', duration = 2400, extraClass = '') {
   const stack = $('toastStack');
   if (!stack) return;
   const el = document.createElement('div');
-  el.className = `toast ${type}`;
+  el.className = `toast ${type}${extraClass ? ` ${extraClass}` : ''}`;
   el.textContent = message;
   stack.appendChild(el);
   setTimeout(() => {
@@ -348,7 +348,7 @@ async function onFishRestore() {
     if (def.reel_in_time != null) ui.draft.reel_in_time = Number(def.reel_in_time);
     if (def.smart_velocity_threshold != null) ui.draft.smart_velocity_threshold = Number(def.smart_velocity_threshold);
     renderFish();
-    toast('已恢复当前模板默认值（尚未保存）', 'success', 2200);
+    toast('已恢复当前模板默认值（尚未保存）', 'error', 2200);
   } catch (e) {
     toast(`恢复默认失败：${errMsg(e)}`, 'error');
   }
@@ -432,7 +432,7 @@ function renderGlobal() {
   $('gamepadSwitch').addEventListener('click', () => saveGlobal({ enable_gamepad: !g.enable_gamepad }));
   $('gamepadHotkeyBtn').addEventListener('click', () => {
     if (!state.config.global_settings.enable_gamepad) {
-      toast('请先开启右侧的手柄快捷键开关', 'info', 1800);
+      toast('请先开启右侧的手柄快捷键开关', 'success', 1800);
       return;
     }
     beginGamepadCapture();
@@ -456,7 +456,7 @@ function renderGlobal() {
       const cfg2 = await call('reset_hotkeys');
       applyConfig(cfg2, false);
       endCaptureUi();
-      toast('已恢复默认热键', 'success');
+      toast('已恢复默认热键', 'error');
     } catch (e) {
       toast(`恢复失败：${errMsg(e)}`, 'error');
     }
@@ -641,7 +641,7 @@ function confirmModal() {
   if (!inputEl.classList.contains('hidden')) {
     const v = inputEl.value.trim();
     if (!v) {
-      toast('请输入预设名称', 'warning', 1800);
+      toast('请输入预设名称', 'success', 1800);
       return;
     }
     closeModal(v);
@@ -916,6 +916,10 @@ function renderLogs() {
 // ---------- codex ----------
 const RARITY_LABELS = { 1: '标准', 2: '非凡', 3: '稀有', 4: '史诗', 5: '传说', 6: '传奇' };
 const QUALITY_NAMES = ['标准', '非凡', '稀有', '史诗', '传奇'];
+function qualityToast(message, quality) {
+  const qi = QUALITY_NAMES.indexOf(quality);
+  toast(message, 'success', 1600, qi >= 0 ? `quality-tone q${qi}` : '');
+}
 const WEATHER_SVGS = {
   晴天: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3.8"/><path d="M12 2.8v2M12 19.2v2M4.7 4.7l1.4 1.4M17.9 17.9l1.4 1.4M2.8 12h2M19.2 12h2M4.7 19.3l1.4-1.4M17.9 6.1l1.4-1.4"/></svg>`,
   雾天: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 8h16M6 12h14M4 16h12"/></svg>`,
@@ -1398,7 +1402,7 @@ async function toggleCodexModalQuality(quality) {
   const fishName = state.codexModalFish;
   if (!fishName) return;
   if (state.codexDate) {
-    toast('当日钓获仅可查看，不能修改品质', 'info', 2000);
+    toast('当日钓获仅可查看，不能修改品质', 'success', 2000);
     return;
   }
   const qi = QUALITY_NAMES.indexOf(quality);
@@ -1406,7 +1410,7 @@ async function toggleCodexModalQuality(quality) {
   try {
     const result = await call('toggle_fish_quality', { fishName, quality });
     applyCatchHistory(result.history);
-    toast(result.unlocked ? `已解锁「${fishName}」${quality}品质` : `已取消「${fishName}」${quality}品质`, 'success', 1600);
+    qualityToast(result.unlocked ? `已解锁「${fishName}」${quality}品质` : `已取消「${fishName}」${quality}品质`, quality);
   } catch (e) {
     toast(`保存品质失败：${errMsg(e)}`, 'error');
   }
@@ -1421,7 +1425,7 @@ async function toggleCardQuality(fishName, quality) {
       if (qi >= 0) state.codexModalForm = qi;
     }
     applyCatchHistory(result.history);
-    toast(result.unlocked ? `已解锁「${fishName}」${quality}品质` : `已取消「${fishName}」${quality}品质`, 'success', 1600);
+    qualityToast(result.unlocked ? `已解锁「${fishName}」${quality}品质` : `已取消「${fishName}」${quality}品质`, quality);
   } catch (e) {
     toast(`保存品质失败：${errMsg(e)}`, 'error');
   }
@@ -1430,13 +1434,13 @@ async function toggleAllCodexModalQualities() {
   const fishName = state.codexModalFish;
   if (!fishName) return;
   if (state.codexDate) {
-    toast('当日钓获仅可查看，不能修改品质', 'info', 2000);
+    toast('当日钓获仅可查看，不能修改品质', 'success', 2000);
     return;
   }
   try {
     const result = await call('toggle_all_fish_qualities', { fishName });
     applyCatchHistory(result.history);
-    toast(result.unlocked ? `已解锁「${fishName}」全部品质` : `已取消「${fishName}」全部品质`, 'success', 1600);
+    toast(result.unlocked ? `已解锁「${fishName}」全部品质` : `已取消「${fishName}」全部品质`, 'success', 1600, 'quality-tone all');
   } catch (e) {
     toast(`保存品质失败：${errMsg(e)}`, 'error');
   }
@@ -1446,7 +1450,7 @@ async function saveCodexModalWeight(raw) {
   if (!fishName) return;
   if (state.codexDate) {
     renderCodexModal();
-    toast('当日钓获仅可查看，不能填写重量', 'info', 2000);
+    toast('当日钓获仅可查看，不能填写重量', 'success', 2000);
     return;
   }
   const text = String(raw ?? '').trim().replace(',', '.');
@@ -1621,7 +1625,7 @@ function setCodexDate(dateKey) {
     state.calendarMonth = state.codexDate.slice(0, 7);
     const [y, m, d] = state.codexDate.split('-');
     if (y && m && d) {
-      toast(`已选择 ${y}年${Number(m)}月${Number(d)}日`, 'info', 1800);
+      toast(`已选择 ${y}年${Number(m)}月${Number(d)}日`, 'success', 1800);
     }
   }
   setCalendarOpen(false);
@@ -1711,7 +1715,7 @@ async function onRenamePreset() {
   closeDropdown();
   const key = state.config.current_preset;
   if (isDefaultSlot(key)) {
-    toast('智能钓鱼和预设参数这两个默认预设不能重命名', 'warning');
+    toast('智能钓鱼和预设参数这两个默认预设不能重命名', 'success');
     return;
   }
   const cur = state.config.presets[key];
@@ -1729,7 +1733,7 @@ async function onRenamePreset() {
     applyConfig(cfg, false);
     toast(`预设已重命名为 ${name}`, 'success');
   } catch (e) {
-    toast(errMsg(e), 'warning', 2800);
+    toast(errMsg(e), 'success', 2800);
   }
 }
 
@@ -1737,7 +1741,7 @@ async function onDeletePreset() {
   closeDropdown();
   const key = state.config.current_preset;
   if (isDefaultSlot(key)) {
-    toast('智能钓鱼和预设参数这两个默认预设不能删除', 'warning');
+    toast('智能钓鱼和预设参数这两个默认预设不能删除', 'success');
     return;
   }
   const cur = state.config.presets[key];
@@ -1754,7 +1758,7 @@ async function onDeletePreset() {
     applyConfig(cfg, true);
     toast(`预设 ${cur.display_name} 已删除`, 'success');
   } catch (e) {
-    toast(errMsg(e), 'warning', 2800);
+    toast(errMsg(e), 'success', 2800);
   }
 }
 
@@ -2133,7 +2137,7 @@ async function exportCodexBackup() {
     toast(`图鉴和每日钓获已导出压缩包到：${path}`, 'success', 4800);
   } catch (e) {
     const msg = errMsg(e);
-    if (msg.includes('取消')) toast('已取消导出', 'info', 1800);
+    if (msg.includes('取消')) toast('已取消导出', 'error', 1800);
     else toast(`导出图鉴失败：${msg}`, 'error', 3400);
   }
 }
@@ -2150,7 +2154,7 @@ async function clearCodex() {
     const history = await call('clear_codex');
     applyCatchHistory(history || {});
     if (state.page === 'codex') renderCodex();
-    toast('图鉴已清除，每日钓获记录已保留', 'success', 2400);
+    toast('图鉴已清除，每日钓获记录已保留', 'error', 2400);
   } catch (e) {
     toast(`清除图鉴失败：${errMsg(e)}`, 'error');
   }
@@ -2171,7 +2175,7 @@ async function clearDayCatches(date) {
     const history = await call('clear_day_catches', { date: target });
     applyCatchHistory(history || {});
     if (state.page === 'codex') renderCodex();
-    toast(`${dateLabel} 的钓获已清除，图鉴保持不变`, 'success', 2400);
+    toast(`${dateLabel} 的钓获已清除，图鉴保持不变`, 'error', 2400);
   } catch (e) {
     toast(`清除当日钓获失败：${errMsg(e)}`, 'error');
   }
@@ -2189,7 +2193,7 @@ async function clearHistoryCatches() {
     const history = await call('clear_catch_history');
     applyCatchHistory(history || {});
     if (state.page === 'codex') renderCodex();
-    toast('历史钓获已清除，图鉴保持不变', 'success', 2400);
+    toast('历史钓获已清除，图鉴保持不变', 'error', 2400);
   } catch (e) {
     toast(`清除历史钓获失败：${errMsg(e)}`, 'error');
   }
@@ -2210,7 +2214,7 @@ async function importCodexBackup() {
     toast('图鉴已从备份恢复', 'success', 2400);
   } catch (e) {
     const msg = errMsg(e);
-    if (msg.includes('取消')) toast('已取消选择备份文件', 'info', 1800);
+    if (msg.includes('取消')) toast('已取消选择备份文件', 'error', 1800);
     else toast(`导入图鉴失败：${msg}`, 'error', 3400);
   }
 }
@@ -2318,7 +2322,7 @@ async function promptUpdate(info) {
     btn?.classList.remove('updating');
     renderUpdateIndicator();
     if (msg.includes('已取消')) {
-      toast('已取消下载更新', 'info', 1800);
+      toast('已取消下载更新', 'error', 1800);
     } else {
       toast(`更新失败：${msg}`, 'error', 3600);
     }
@@ -2334,8 +2338,7 @@ async function checkForUpdates(manual = false) {
     state.updateInfo = info || null;
     renderUpdateIndicator();
     if (manual) {
-      if (info?.has_update) toast(`发现新版本 v${info.latest_version}`, 'info', 2400);
-      else toast(`当前已是最新版本 v${info?.current_version || ''}`.trim(), 'success', 1800);
+      if (!info?.has_update) toast(`当前已是最新版本 v${info?.current_version || ''}`.trim(), 'success', 1800);
     } else if (info?.has_update && state.config?.global_settings?.auto_update !== false) {
       // 开启“接收更新弹窗”时，自动检查到新版本直接弹出更新窗口
       const version = String(info.latest_version || '');
@@ -2424,6 +2427,7 @@ async function init() {
   resetFishDraft();
   applyTheme(state.config.global_settings.theme);
   renderBanner();
+  document.documentElement.dataset.booted = '1';
   renderFish();
   renderGlobal();
   renderLogs();
