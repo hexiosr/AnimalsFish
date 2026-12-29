@@ -185,7 +185,7 @@ fn system_proxy() -> Option<String> {
     None
 }
 
-fn latest_release_tag() -> Result<String, String> {
+fn latest_release_tag_from_redirect() -> Result<String, String> {
     let url = "https://github.com/hexiosr/AnimalsFish/releases/latest";
     let null_sink = if cfg!(windows) { "NUL" } else { "/dev/null" };
     let mut cmd = Command::new("curl.exe");
@@ -212,7 +212,7 @@ fn latest_release_tag() -> Result<String, String> {
     let output = cmd.output().map_err(|e| format!("无法启动更新检查：{e}"))?;
     if !output.status.success() {
         let err = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(if err.is_empty() { "检查更新失败".into() } else { format!("检查更新失败：{err}") });
+        return Err(if err.is_empty() { "请求 Release 页面失败".into() } else { err.to_string() });
     }
     let effective = String::from_utf8_lossy(&output.stdout).trim().to_string();
     let tag = effective
@@ -226,25 +226,12 @@ fn latest_release_tag() -> Result<String, String> {
         .trim_start_matches(|c: char| c == 'v' || c == 'V')
         .to_string();
     if tag.is_empty() {
-        return Err("未获取到最新 Release 版本".into());
+        return Err("Release 跳转未解析到最新版本号".into());
     }
     Ok(tag)
 }
 
-#[tauri::command(async)]
-fn check_update() -> Result<UpdateInfo, String> {
-    // 优先通过 releases/latest 的跳转地址解析最新版本号，不依赖有匿名调用次数限制的 REST API。
-    let latest_version = latest_release_tag()?;
-    let current_version = env!("CARGO_PKG_VERSION").to_string();
-    let has_update = version_tuple(&latest_version) > version_tuple(&current_version);
-    let mut download_url = format!(
-        "https://github.com/hexiosr/AnimalsFish/releases/download/v{latest_version}/AnimalsFish-win64.exe"
-    );
-    let mut download_size: u64 = 0;
-    let mut notes = String::new();
-    let mut html_url = format!("https://github.com/hexiosr/AnimalsFish/releases/tag/v{latest_version}");
-
-    // REST API 仅用于补充更新说明和文件大小；遇到匿名限流或接口异常时忽略，不影响版本检查与下载。
+fn fetch_api_release() -> Result<serde_json::Value, String> {
     let api = "https://api.github.com/repos/hexiosr/AnimalsFish/releases/latest";
     let mut cmd = Command::new("curl.exe");
     cmd.args([
@@ -265,60 +252,98 @@ fn check_update() -> Result<UpdateInfo, String> {
     {
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
-    if let Ok(output) = cmd.output() {
-        if output.status.success() {
-            if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&output.stdout) {
-                let api_tag = value
-                    .get("tag_name")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .trim()
-                    .trim_start_matches(|c: char| c == 'v' || c == 'V');
-                if api_tag == latest_version {
-                    if let Some(assets) = value.get("assets").and_then(|v| v.as_array()) {
-                        let mut found_url = String::new();
-                        let mut found_size: u64 = 0;
-                        for asset in assets {
-                            let name = asset.get("name").and_then(|v| v.as_str()).unwrap_or("");
-                            if !name.to_ascii_lowercase().ends_with(".exe") {
-                                continue;
-                            }
-                            let url = asset
-                                .get("browser_download_url")
-                                .and_then(|v| v.as_str())
-                                .unwrap_or("");
-                            if url.is_empty() {
-                                continue;
-                            }
-                            let asset_size = asset.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
-                            if found_url.is_empty() {
-                                found_url = url.to_string();
-                                found_size = asset_size;
-                            }
-                            if name.to_ascii_lowercase().contains("win64") {
-                                found_url = url.to_string();
-                                found_size = asset_size;
-                                break;
-                            }
-                        }
-                        if !found_url.is_empty() {
-                            download_url = found_url;
-                            download_size = found_size;
-                        }
+    let output = cmd.output().map_err(|e| format!("无法启动 API 请求：{e}"))?;
+    if !output.status.success() {
+        let err = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if err.is_empty() { "GitHub API 请求失败".into() } else { err.to_string() });
+    }
+    serde_json::from_slice::<serde_json::Value>(&output.stdout)
+        .map_err(|e| format!("解析 API 返回失败：{e}"))
+}
+
+#[tauri::command(async)]
+fn check_update() -> Result<UpdateInfo, String> {
+    // 两种方式同时检查：优先解析 releases/latest 的跳转地址（不受 API 匿名限流影响），
+    // 失败时回退到 REST API；两者任一成功即可获取最新版本，API 成功时还会补充更新说明和文件大小。
+    let redirect_result = latest_release_tag_from_redirect();
+    let api_result = fetch_api_release();
+    let api_tag = api_result
+        .as_ref()
+        .ok()
+        .and_then(|v| v.get("tag_name"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .trim_start_matches(|c: char| c == 'v' || c == 'V')
+        .to_string();
+    let latest_version = match redirect_result {
+        Ok(tag) => tag,
+        Err(redirect_err) => {
+            if !api_tag.is_empty() {
+                api_tag.clone()
+            } else {
+                let api_err = api_result
+                    .as_ref()
+                    .err()
+                    .cloned()
+                    .unwrap_or_else(|| "API 未返回最新版本号".into());
+                return Err(format!("检查更新失败：{redirect_err}；{api_err}"));
+            }
+        }
+    };
+    let current_version = env!("CARGO_PKG_VERSION").to_string();
+    let has_update = version_tuple(&latest_version) > version_tuple(&current_version);
+    let mut download_url = format!(
+        "https://github.com/hexiosr/AnimalsFish/releases/download/v{latest_version}/AnimalsFish-win64.exe"
+    );
+    let mut download_size: u64 = 0;
+    let mut notes = String::new();
+    let mut html_url = format!("https://github.com/hexiosr/AnimalsFish/releases/tag/v{latest_version}");
+
+    if let Ok(value) = &api_result {
+        if !api_tag.is_empty() && api_tag == latest_version {
+            if let Some(assets) = value.get("assets").and_then(|v| v.as_array()) {
+                let mut found_url = String::new();
+                let mut found_size: u64 = 0;
+                for asset in assets {
+                    let name = asset.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                    if !name.to_ascii_lowercase().ends_with(".exe") {
+                        continue;
                     }
-                    notes = value
-                        .get("body")
+                    let url = asset
+                        .get("browser_download_url")
                         .and_then(|v| v.as_str())
-                        .unwrap_or("")
-                        .trim()
-                        .chars()
-                        .take(1200)
-                        .collect::<String>();
-                    if let Some(url) = value.get("html_url").and_then(|v| v.as_str()) {
-                        if !url.is_empty() {
-                            html_url = url.to_string();
-                        }
+                        .unwrap_or("");
+                    if url.is_empty() {
+                        continue;
                     }
+                    let asset_size = asset.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
+                    if found_url.is_empty() {
+                        found_url = url.to_string();
+                        found_size = asset_size;
+                    }
+                    if name.to_ascii_lowercase().contains("win64") {
+                        found_url = url.to_string();
+                        found_size = asset_size;
+                        break;
+                    }
+                }
+                if !found_url.is_empty() {
+                    download_url = found_url;
+                    download_size = found_size;
+                }
+            }
+            notes = value
+                .get("body")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .chars()
+                .take(1200)
+                .collect::<String>();
+            if let Some(url) = value.get("html_url").and_then(|v| v.as_str()) {
+                if !url.is_empty() {
+                    html_url = url.to_string();
                 }
             }
         }
