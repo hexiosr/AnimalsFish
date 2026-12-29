@@ -427,12 +427,16 @@ Add-Type -AssemblyName System.Windows.Forms
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $dialog = New-Object System.Windows.Forms.{dialog_kind}
 $dialog.Title = '{title}'
-$dialog.Filter = 'AnimalsFish 图鉴备份 (*.json)|*.json|所有文件 (*.*)|*.*'
+$dialog.Filter = 'AnimalsFish 图鉴备份 (*.json)|*.json'
+$dialog.ValidateNames = $true
 if ($dialog -is [System.Windows.Forms.SaveFileDialog]) {{
   $dialog.DefaultExt = 'json'
   $dialog.AddExtension = $true
   $dialog.OverwritePrompt = $true
   $dialog.FileName = '{default_name}'
+}} else {{
+  $dialog.CheckFileExists = $true
+  $dialog.Multiselect = $false
 }}
 if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{
   [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -507,6 +511,13 @@ fn clear_catch_history(state: State<'_, Arc<AppCore>>) -> CatchHistoryView {
 #[tauri::command]
 fn import_codex_backup(state: State<'_, Arc<AppCore>>) -> Result<CatchHistoryView, String> {
     let path = pick_codex_backup_path(false, "")?;
+    if !std::path::Path::new(&path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("json"))
+    {
+        return Err("请选择 .json 格式的图鉴备份文件".into());
+    }
     let text = std::fs::read_to_string(&path).map_err(|e| format!("读取备份文件失败：{e}"))?;
     let history = CatchHistory::from_backup_json(&text)?;
     let view = state.replace_catch_history(history);

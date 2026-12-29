@@ -1706,27 +1706,53 @@ function renderCalendar() {
   }
   pop.innerHTML = `
     <div class="calendar-head">
-      <button class="calendar-nav" type="button" data-cal-nav="-1" aria-label="上个月"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 6l-6 6 6 6"/></svg></button>
-      <div class="calendar-title">${year}年${month}月</div>
-      <button class="calendar-nav" type="button" data-cal-nav="1" aria-label="下个月"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 6l6 6-6 6"/></svg></button>
+      <div class="calendar-title-group">
+        <button class="calendar-year-btn${state.calendarYearOpen ? ' open' : ''}" type="button" data-cal-year-toggle aria-expanded="${state.calendarYearOpen ? 'true' : 'false'}" data-tip="选择年份">${year}年<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        <button class="calendar-year-btn${state.calendarMonthOpen ? ' open' : ''}" type="button" data-cal-month-toggle aria-expanded="${state.calendarMonthOpen ? 'true' : 'false'}" data-tip="选择月份">${month}月<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      </div>
     </div>
+    ${state.calendarYearOpen ? renderCalendarYearPanel(year) : state.calendarMonthOpen ? renderCalendarMonthPanel(month) : `
     <div class="calendar-weekdays">${['一', '二', '三', '四', '五', '六', '日'].map((d) => `<span>${d}</span>`).join('')}</div>
-    <div class="calendar-grid">${cells.join('')}</div>`;
+    <div class="calendar-grid">${cells.join('')}</div>`}`;
 }
-function navigateCalendar(delta) {
-  const today = getTodayKey();
-  let mk = /^\d{4}-\d{2}$/.test(state.calendarMonth) ? state.calendarMonth : today.slice(0, 7);
-  let [year, month] = mk.split('-').map(Number);
-  month += delta;
-  if (month < 1) { month = 12; year -= 1; }
-  if (month > 12) { month = 1; year += 1; }
-  state.calendarMonth = `${year}-${pad2(month)}`;
-  renderCalendar();
+function renderCalendarMonthPanel(currentMonth) {
+  const months = [];
+  for (let m = 1; m <= 12; m++) {
+    months.push(`<button type="button" class="calendar-year-cell${m === currentMonth ? ' selected' : ''}" data-cal-month="${m}">${m}月</button>`);
+  }
+  return `
+    <div class="calendar-year-panel calendar-month-panel">
+      <div class="calendar-year-grid">${months.join('')}</div>
+    </div>`;
+}
+function renderCalendarYearPanel(currentYear) {
+  let start = Number(state.calendarYearPageStart);
+  if (!Number.isFinite(start)) start = Math.floor(currentYear / 12) * 12;
+  state.calendarYearPageStart = start;
+  const todayYear = Number(getTodayKey().slice(0, 4));
+  const years = [];
+  for (let y = start; y < start + 12; y++) {
+    const cls = ['calendar-year-cell'];
+    if (y === currentYear) cls.push('selected');
+    if (y === todayYear) cls.push('today');
+    years.push(`<button type="button" class="${cls.join(' ')}" data-cal-year="${y}">${y}</button>`);
+  }
+  return `
+    <div class="calendar-year-panel">
+      <div class="calendar-year-head">
+        <button class="calendar-nav" type="button" data-cal-year-page="-1" aria-label="前 12 年"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 6l-6 6 6 6"/></svg></button>
+        <span class="calendar-year-range">${start} - ${start + 11}</span>
+        <button class="calendar-nav" type="button" data-cal-year-page="1" aria-label="后 12 年"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 6l6 6-6 6"/></svg></button>
+      </div>
+      <div class="calendar-year-grid">${years.join('')}</div>
+    </div>`;
 }
 function setCalendarOpen(open) {
   const pop = $('calendarPopover');
   const btn = $('codexDateBtn');
   if (!pop) return;
+  state.calendarYearOpen = false;
+  state.calendarMonthOpen = false;
   if (open) {
     setFilterOpen(false);
     renderCalendar();
@@ -2003,8 +2029,49 @@ function bindStaticEvents() {
     setCalendarOpen(!!open);
   });
   $('calendarPopover')?.addEventListener('click', (e) => {
-    const nav = e.target.closest('[data-cal-nav]');
-    if (nav) { navigateCalendar(Number(nav.dataset.calNav) || 0); return; }
+    const yearToggle = e.target.closest('[data-cal-year-toggle]');
+    if (yearToggle) {
+      const mk = /^\d{4}-\d{2}$/.test(state.calendarMonth || '') ? state.calendarMonth : getTodayKey().slice(0, 7);
+      const year = Number(mk.slice(0, 4));
+      state.calendarYearOpen = !state.calendarYearOpen;
+      state.calendarMonthOpen = false;
+      if (state.calendarYearOpen) state.calendarYearPageStart = Math.floor(year / 12) * 12;
+      renderCalendar();
+      return;
+    }
+    const monthToggle = e.target.closest('[data-cal-month-toggle]');
+    if (monthToggle) {
+      state.calendarMonthOpen = !state.calendarMonthOpen;
+      state.calendarYearOpen = false;
+      renderCalendar();
+      return;
+    }
+    const yearPage = e.target.closest('[data-cal-year-page]');
+    if (yearPage) {
+      const mk = /^\d{4}-\d{2}$/.test(state.calendarMonth || '') ? state.calendarMonth : getTodayKey().slice(0, 7);
+      const year = Number(mk.slice(0, 4));
+      const currentStart = Number.isFinite(Number(state.calendarYearPageStart)) ? Number(state.calendarYearPageStart) : Math.floor(year / 12) * 12;
+      state.calendarYearPageStart = currentStart + (Number(yearPage.dataset.calYearPage) || 0) * 12;
+      renderCalendar();
+      return;
+    }
+    const yearCell = e.target.closest('[data-cal-year]');
+    if (yearCell) {
+      const mk = /^\d{4}-\d{2}$/.test(state.calendarMonth || '') ? state.calendarMonth : getTodayKey().slice(0, 7);
+      const month = mk.slice(5, 7);
+      state.calendarMonth = `${yearCell.dataset.calYear}-${month}`;
+      state.calendarYearOpen = false;
+      renderCalendar();
+      return;
+    }
+    const monthCell = e.target.closest('[data-cal-month]');
+    if (monthCell) {
+      const mk = /^\d{4}-\d{2}$/.test(state.calendarMonth || '') ? state.calendarMonth : getTodayKey().slice(0, 7);
+      state.calendarMonth = `${mk.slice(0, 4)}-${pad2(Number(monthCell.dataset.calMonth) || 1)}`;
+      state.calendarMonthOpen = false;
+      renderCalendar();
+      return;
+    }
     const day = e.target.closest('[data-cal-day]');
     if (day) { setCodexDate(day.dataset.calDay); return; }
     const action = e.target.closest('[data-cal-action]');
