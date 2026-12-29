@@ -53,6 +53,9 @@ pub struct CodexEntryView {
     pub qualities: Vec<String>,
     pub quality_counts: BTreeMap<String, u32>,
     pub max_weight: f64,
+    /// 按日期查看时，该条目对应的鱼获品质（没有品质记录时为空）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quality: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -209,12 +212,14 @@ fn catch_totals(history: &CatchHistory, index: &CatalogIndex) -> HashMap<String,
 
 fn ensure_day_entry<'a>(
     name: &str,
-    order: &mut Vec<String>,
-    map: &'a mut HashMap<String, CodexEntryView>,
+    quality: Option<&str>,
+    order: &mut Vec<(String, Option<String>)>,
+    map: &'a mut HashMap<(String, Option<String>), CodexEntryView>,
     index: &CatalogIndex,
 ) -> &'a mut CodexEntryView {
-    if !map.contains_key(name) {
-        order.push(name.to_string());
+    let key = (name.to_string(), quality.map(|q| q.to_string()));
+    if !map.contains_key(&key) {
+        order.push(key.clone());
         let fish = index
             .by_name
             .get(name)
@@ -225,7 +230,7 @@ fn ensure_day_entry<'a>(
                 ..Default::default()
             });
         map.insert(
-            name.to_string(),
+            key.clone(),
             CodexEntryView {
                 fish,
                 count: 0,
@@ -233,10 +238,11 @@ fn ensure_day_entry<'a>(
                 qualities: Vec::new(),
                 quality_counts: BTreeMap::new(),
                 max_weight: 0.0,
+                quality: quality.map(|q| q.to_string()),
             },
         );
     }
-    map.get_mut(name).unwrap()
+    map.get_mut(&key).unwrap()
 }
 
 fn day_entries(
@@ -247,47 +253,115 @@ fn day_entries(
     let Some(day) = history.days.get(date) else {
         return Vec::new();
     };
-    let mut order: Vec<String> = Vec::new();
-    let mut map: HashMap<String, CodexEntryView> = HashMap::new();
-
+    // 汇总别名到标准鱼名，避免同一鱼不同叫法被拆成多张卡
+    let mut totals: BTreeMap<String, u32> = BTreeMap::new();
     for (raw, count) in &day.counts {
         let name = index.resolve(raw);
-        let entry = ensure_day_entry(&name, &mut order, &mut map, index);
-        entry.count += *count;
+        *totals.entry(name).or_insert(0) += *count;
     }
+    let mut qcounts: BTreeMap<String, BTreeMap<String, u32>> = BTreeMap::new();
     for (raw, qmap) in &day.qualities {
         let name = index.resolve(raw);
-        let entry = ensure_day_entry(&name, &mut order, &mut map, index);
+        let target = qcounts.entry(name).or_default();
         for (q, count) in qmap {
             if *count == 0 {
                 continue;
             }
-            let Some(normalized) = normalize_quality(q) else {
+            if let Some(nq) = normalize_quality(q) {
+                *target.entry(nq.to_string()).or_insert(0) += *count;
+            }
+        }
+    }
+    let mut day_max: BTreeMap<String, f64> = BTreeMap::new();
+    for (raw, weight) in &day.max_weights {
+        let name = index.resolve(raw);
+        let entry = day_max.entry(name).or_insert(0.0);
+        if weight.is_finite() && *weight > *entry {
+            *entry = *weight;
+        }
+    }
+    let mut quality_max: BTreeMap<String, BTreeMap<String, f64>> = BTreeMap::new();
+    for (raw, qmap) in &day.quality_max_weights {
+        let name = index.resolve(raw);
+        let target = quality_max.entry(name).or_default();
+        for (q, weight) in qmap {
+            if let Some(nq) = normalize_quality(q) {
+                if weight.is_finite() && *weight > 0.0 {
+                    let entry = target.entry(nq.to_string()).or_insert(0.0);
+                    if *weight > *entry {
+                        *entry = *weight;
+                    }
+                }
+            }
+        }
+    }
+    let mut names: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    names.extend(totals.keys().cloned());
+    names.extend(qcounts.keys().cloned());
+    let mut order: Vec<(String, Option<String>)> = Vec::new();
+    let mut map: HashMap<(String, Option<String>), CodexEntryView> = HashMap::new();
+
+    for name in names {
+        let total = totals.get(&name).copied().unwrap_or(0);
+        let qmap = qcounts.get(&name).cloned().unwrap_or_default();
+        let q_total: u32 = qmap.values().sum();
+        let fish_max = day_max.get(&name).copied().unwrap_or(0.0);
+        let qmax = quality_max.get(&name).cloned().unwrap_or_default();
+        let single_quality = qmap.len() == 1;
+        for q in QUALITY_ORDER.iter().copied() {
+            let count = qmap.get(q).copied().unwrap_or(0);
+            if count == 0 {
                 continue;
-            };
-            *entry
-                .quality_counts
-                .entry(normalized.to_string())
-                .or_insert(0) += *count;
+            }
+            let entry = ensure_day_entry(&name, Some(q), &mut order, &mut map, index);
+            entry.count += count;
+            *entry.quality_counts.entry(q.to_string()).or_insert(0) += count;
+            let weight = qmax
+                .get(q)
+                .copied()
+                .filter(|w| *w > 0.0)
+                .or_else(|| if single_quality { Some(fish_max) } else { None })
+                .unwrap_or(0.0);
+            entry.max_weight = weight;
+        }
+        let unknown = total.saturating_sub(q_total);
+        if unknown > 0 {
+            let entry = ensure_day_entry(&name, None, &mut order, &mut map, index);
+            entry.count += unknown;
+            if qmap.is_empty() {
+                entry.max_weight = fish_max;
+            }
         }
     }
-    for name in &order {
-        let entry = map.get_mut(name).unwrap();
-        entry.qualities = entry.quality_counts.keys().cloned().collect();
-        entry.qualities.sort_by_key(|q| {
-            QUALITY_ORDER.iter().position(|x| *x == q).unwrap_or(99)
-        });
-        let weight = lookup_alias_value(&day.max_weights, name, index)
-            .copied()
-            .unwrap_or(0.0);
-        entry.max_weight = if weight.is_finite() && weight > 0.0 { weight } else { 0.0 };
-        if entry.count == 0 && !entry.quality_counts.is_empty() {
-            entry.count = entry.quality_counts.values().sum();
-        }
-    }
+    // 确保每条条目属性完整（品质集合、品质映射），并按品质顺序稳定排列
+    order.sort_by(|a, b| {
+        a.0.cmp(&b.0).then_with(|| {
+            let qa = a
+                .1
+                .as_deref()
+                .and_then(|q| QUALITY_ORDER.iter().position(|x| *x == q))
+                .unwrap_or(QUALITY_ORDER.len());
+            let qb = b
+                .1
+                .as_deref()
+                .and_then(|q| QUALITY_ORDER.iter().position(|x| *x == q))
+                .unwrap_or(QUALITY_ORDER.len());
+            qa.cmp(&qb)
+        })
+    });
     order
         .into_iter()
-        .filter_map(|name| map.remove(&name))
+        .filter_map(|key| map.remove(&key))
+        .map(|mut entry| {
+            entry.qualities = entry.quality_counts.keys().cloned().collect();
+            entry.qualities.sort_by_key(|q| {
+                QUALITY_ORDER.iter().position(|x| *x == q).unwrap_or(99)
+            });
+            if entry.count == 0 && !entry.quality_counts.is_empty() {
+                entry.count = entry.quality_counts.values().sum();
+            }
+            entry
+        })
         .filter(|e| e.count > 0 || !e.qualities.is_empty())
         .collect()
 }
@@ -321,6 +395,7 @@ fn all_entries(
             qualities,
             quality_counts: BTreeMap::new(),
             max_weight,
+            quality: None,
         });
     }
     (entries, collected_species, quality_count)
@@ -446,7 +521,12 @@ pub fn build_codex_view(
             .collect();
         stats = CodexStatsView {
             label1: "当日鱼种".into(),
-            value1: day_entry_count.to_string(),
+            value1: all_day_entries
+                .iter()
+                .map(|e| e.fish.name.as_str())
+                .collect::<HashSet<_>>()
+                .len()
+                .to_string(),
             label2: "当日钓获".into(),
             value2: day_total_count.to_string(),
         };
@@ -546,6 +626,7 @@ pub fn fish_detail(
     catalog: &[FishCatalogEntry],
     fish_name: &str,
     date: &str,
+    quality: &str,
 ) -> Option<CodexFishDetail> {
     let index = CatalogIndex::new(catalog);
     let canonical = index.resolve(fish_name);
@@ -562,9 +643,27 @@ pub fn fish_detail(
         .unwrap_or(0.0);
     let is_day_view = !date.trim().is_empty();
     let day_entry = if is_day_view {
-        day_entries(history, date.trim(), &index)
+        let normalized_q = normalize_quality(quality).map(|q| q.to_string());
+        let candidates: Vec<CodexEntryView> = day_entries(history, date.trim(), &index)
             .into_iter()
-            .find(|e| e.fish.name == canonical)
+            .filter(|e| e.fish.name == canonical)
+            .collect();
+        if let Some(q) = normalized_q {
+            candidates
+                .iter()
+                .find(|e| e.quality.as_deref() == Some(q.as_str()))
+                .cloned()
+                .or_else(|| candidates.into_iter().next())
+        } else if !quality.trim().is_empty() {
+            // 未识别品质的按日期条目
+            candidates
+                .iter()
+                .find(|e| e.quality.is_none())
+                .cloned()
+                .or_else(|| candidates.into_iter().next())
+        } else {
+            candidates.into_iter().next()
+        }
     } else {
         None
     };
@@ -572,8 +671,8 @@ pub fn fish_detail(
         day_entry
             .as_ref()
             .map(|e| e.max_weight)
-            .filter(|w| *w > 0.0)
-            .unwrap_or(global_max_weight)
+            .filter(|w| w.is_finite() && *w > 0.0)
+            .unwrap_or(0.0)
     } else {
         global_max_weight
     };

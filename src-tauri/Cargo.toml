@@ -1,6 +1,6 @@
 [package]
 name = "animalsfish"
-version = "1.1.3"
+version = "1.1.4"
 description = "AnimalsFish 辅助钓鱼工具"
 edition = "2021"
 
@@ -23,6 +23,7 @@ regex = "1"
 gilrs = { version = "0.11", default-features = false, features = ["xinput"] }
 once_cell = "1"
 rapidocr-core = "0.3.1"
+zip = { version = "4", default-features = false, features = ["deflate-flate2"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58", features = [

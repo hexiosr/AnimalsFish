@@ -22,8 +22,21 @@ pub fn config_path() -> PathBuf {
     data_dir().join("config.json")
 }
 
-pub fn daily_catches_path() -> PathBuf {
-    data_dir().join("daily_catches.json")
+pub fn all_fish_path() -> PathBuf {
+    data_dir().join("all_fish.json")
+}
+
+pub fn year_catches_path(year: &str) -> PathBuf {
+    data_dir().join(format!("daily_catches_{year}.json"))
+}
+
+fn year_key_for_date(date: &str) -> String {
+    let trimmed = date.trim();
+    if trimmed.len() >= 4 && trimmed.as_bytes()[..4].iter().all(|b| b.is_ascii_digit()) {
+        trimmed[..4].to_string()
+    } else {
+        "unknown".to_string()
+    }
 }
 
 /// Local date key (UTC+8) in YYYY-MM-DD form, used to reset daily catches.
@@ -48,6 +61,30 @@ pub fn local_date_key() -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
+/// Local date-time (UTC+8) in `YYYY-MM-DD HH:MM:SS` form, used for log lines.
+pub fn local_datetime_string() -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let local = secs + 8 * 3600;
+    let days = (local / 86400) as i64;
+    let rem = local % 86400;
+    let (h, mi, s) = (rem / 3600, (rem % 3600) / 60, rem % 60);
+    let z = days + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = (z - era * 146097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = y + if m <= 2 { 1 } else { 0 };
+    format!("{y:04}-{m:02}-{d:02} {h:02}:{mi:02}:{s:02}")
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct CatchDay {
     #[serde(default)]
@@ -57,6 +94,9 @@ pub struct CatchDay {
     /// 当天每条鱼的最大重量（kg）
     #[serde(default)]
     pub max_weights: BTreeMap<String, f64>,
+    /// 当天每条鱼按品质区分的最大重量（kg）：鱼名 -> 品质 -> 重量
+    #[serde(default)]
+    pub quality_max_weights: BTreeMap<String, BTreeMap<String, f64>>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
@@ -101,60 +141,48 @@ pub fn normalize_quality(raw: &str) -> Option<&'static str> {
 
 impl CatchHistory {
     pub fn load() -> Self {
-        let Ok(text) = fs::read_to_string(daily_catches_path()) else {
-            return Self::default();
-        };
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
-            return Self::default();
-        };
-        if let Some(days) = value.get("days").and_then(|v| v.as_object()) {
-            let mut history = Self::default();
-            for (date, day_value) in days {
-                if let Ok(day) = serde_json::from_value::<CatchDay>(day_value.clone()) {
-                    if !day.counts.is_empty() || !day.qualities.is_empty() {
-                        history.days.insert(date.clone(), day);
+        let mut history = Self::default();
+        // 全部鱼类图鉴数据单独存 all_fish.json
+        if let Ok(text) = fs::read_to_string(all_fish_path()) {
+            if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
+                if let Some(mw) = value.get("max_weights") {
+                    if let Ok(map) = serde_json::from_value::<BTreeMap<String, f64>>(mw.clone()) {
+                        history.max_weights = map;
+                    }
+                }
+                if let Some(sq) = value.get("selected_qualities") {
+                    if let Ok(map) = serde_json::from_value::<BTreeMap<String, Vec<String>>>(sq.clone()) {
+                        history.selected_qualities = map;
                     }
                 }
             }
-            if let Some(mw) = value.get("max_weights") {
-                if let Ok(map) = serde_json::from_value::<BTreeMap<String, f64>>(mw.clone()) {
-                    history.max_weights = map;
-                }
-            }
-            if let Some(sq) = value.get("selected_qualities") {
-                if let Ok(map) = serde_json::from_value::<BTreeMap<String, Vec<String>>>(sq.clone()) {
-                    history.selected_qualities = map
-                        .into_iter()
-                        .map(|(k, mut v)| {
-                            sort_quality_list(&mut v);
-                            (k, v)
-                        })
-                        .collect();
-                }
-            }
-            return history.normalized();
         }
-        // 兼容旧版仅保存当天 { date, counts } 的文件格式，并迁移为按日期历史。
-        if let Some(date) = value.get("date").and_then(|v| v.as_str()) {
-            if let Ok(counts) = serde_json::from_value::<BTreeMap<String, u32>>(
-                value.get("counts").cloned().unwrap_or(serde_json::Value::Null),
-            ) {
-                if !counts.is_empty() {
-                    let mut history = Self::default();
-                    history.days.insert(
-                        date.trim().to_string(),
-                        CatchDay {
-                            counts,
-                            qualities: BTreeMap::new(),
-                            max_weights: BTreeMap::new(),
-                        },
-                    );
-                    history.save();
-                    return history;
+        // 每日钓鱼记录按年分文件 daily_catches_YYYY.json
+        if let Ok(entries) = fs::read_dir(data_dir()) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                let Some(year) = name
+                    .strip_prefix("daily_catches_")
+                    .and_then(|s| s.strip_suffix(".json"))
+                else {
+                    continue;
+                };
+                if year.len() != 4 || !year.chars().all(|c| c.is_ascii_digit()) {
+                    continue;
+                }
+                let Ok(text) = fs::read_to_string(entry.path()) else { continue };
+                let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else { continue };
+                let Some(days) = value.get("days").and_then(|v| v.as_object()) else { continue };
+                for (date, day_value) in days {
+                    if let Ok(day) = serde_json::from_value::<CatchDay>(day_value.clone()) {
+                        if !day.counts.is_empty() || !day.qualities.is_empty() {
+                            history.days.insert(date.clone(), day);
+                        }
+                    }
                 }
             }
         }
-        Self::default()
+        history.normalized()
     }
 
     pub fn normalized(mut self) -> Self {
@@ -168,6 +196,43 @@ impl CatchHistory {
                         acc
                     });
             }
+            // 规范化按品质记录的最大重量，并把旧数据中只有单一品质的当日最大重量迁移过来。
+            let mut normalized_qmax: BTreeMap<String, BTreeMap<String, f64>> = BTreeMap::new();
+            for (fish, qmap) in std::mem::take(&mut day.quality_max_weights) {
+                let mut target = BTreeMap::new();
+                for (q, w) in qmap {
+                    if let Some(nq) = normalize_quality(&q) {
+                        if w.is_finite() && w > 0.0 {
+                            let rounded = (w * 100.0).round() / 100.0;
+                            let entry = target.entry(nq.to_string()).or_insert(0.0);
+                            if rounded > *entry {
+                                *entry = rounded;
+                            }
+                        }
+                    }
+                }
+                if !target.is_empty() {
+                    normalized_qmax.insert(fish, target);
+                }
+            }
+            for (fish, qmap) in &day.qualities {
+                if normalized_qmax.contains_key(fish) {
+                    continue;
+                }
+                let only: Vec<&String> = qmap
+                    .iter()
+                    .filter(|(q, n)| **n > 0 && normalize_quality(q).map(|nq| nq == q.as_str()).unwrap_or(false))
+                    .map(|(q, _)| q)
+                    .collect();
+                if only.len() == 1 {
+                    if let Some(w) = day.max_weights.get(fish).copied().filter(|w| w.is_finite() && *w > 0.0) {
+                        let mut target = BTreeMap::new();
+                        target.insert(only[0].clone(), (w * 100.0).round() / 100.0);
+                        normalized_qmax.insert(fish.clone(), target);
+                    }
+                }
+            }
+            day.quality_max_weights = normalized_qmax;
         }
         for list in self.selected_qualities.values_mut() {
             sort_quality_list(list);
@@ -200,56 +265,153 @@ impl CatchHistory {
         self
     }
 
-    pub fn to_backup_json(&self) -> Result<String, String> {
-        serde_json::to_string_pretty(&serde_json::json!({
-            "app": "AnimalsFish",
-            "format": 1,
-            "exported_at": local_date_key(),
-            "history": self,
-        }))
-        .map_err(|e| format!("生成图鉴备份失败：{e}"))
+    fn year_groups(&self) -> BTreeMap<String, BTreeMap<String, &CatchDay>> {
+        let mut years: BTreeMap<String, BTreeMap<String, &CatchDay>> = BTreeMap::new();
+        for (date, day) in &self.days {
+            years
+                .entry(year_key_for_date(date))
+                .or_default()
+                .insert(date.clone(), day);
+        }
+        years
     }
 
-    pub fn from_backup_json(text: &str) -> Result<Self, String> {
-        let value: serde_json::Value =
-            serde_json::from_str(text).map_err(|e| format!("备份文件不是有效的 JSON：{e}"))?;
-        let history_value = value.get("history").unwrap_or(&value);
-        if !history_value.is_object() {
-            return Err("备份文件格式不正确".into());
+    fn all_fish_json_text(&self) -> Result<String, String> {
+        serde_json::to_string_pretty(&serde_json::json!({
+            "app": "AnimalsFish",
+            "format": 2,
+            "max_weights": &self.max_weights,
+            "selected_qualities": &self.selected_qualities,
+        }))
+        .map_err(|e| format!("生成全部鱼类数据失败：{e}"))
+    }
+
+    fn year_json_text(year: &str, days: &BTreeMap<String, &CatchDay>) -> Result<String, String> {
+        serde_json::to_string_pretty(&serde_json::json!({
+            "format": 2,
+            "year": year,
+            "days": days,
+        }))
+        .map_err(|e| format!("生成 {year} 年每日钓获数据失败：{e}"))
+    }
+
+    /// 导出为 zip：all_fish.json（全部鱼类数据）+ daily_catches_YYYY.json（按年每日钓获）
+    pub fn to_backup_zip_bytes(&self) -> Result<Vec<u8>, String> {
+        use std::io::{Cursor, Write};
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        writer
+            .start_file("all_fish.json", options)
+            .map_err(|e| format!("创建备份压缩包失败：{e}"))?;
+        writer
+            .write_all(self.all_fish_json_text()?.as_bytes())
+            .map_err(|e| format!("写入全部鱼类数据失败：{e}"))?;
+        let year_groups = self.year_groups();
+        for (year, days) in &year_groups {
+            let name = format!("daily_catches_{year}.json");
+            writer
+                .start_file(name, options)
+                .map_err(|e| format!("创建备份压缩包失败：{e}"))?;
+            writer
+                .write_all(Self::year_json_text(year, days)?.as_bytes())
+                .map_err(|e| format!("写入 {year} 年钓获数据失败：{e}"))?;
         }
-        if let Some(date) = history_value.get("date").and_then(|v| v.as_str()) {
-            if history_value.get("days").is_none() {
-                let counts: BTreeMap<String, u32> = serde_json::from_value(
-                    history_value
-                        .get("counts")
-                        .cloned()
-                        .unwrap_or(serde_json::Value::Null),
-                )
-                .map_err(|e| format!("备份文件格式不正确：{e}"))?;
-                let mut history = Self::default();
-                history.days.insert(
-                    date.trim().to_string(),
-                    CatchDay {
-                        counts,
-                        qualities: BTreeMap::new(),
-                        max_weights: BTreeMap::new(),
-                    },
-                );
-                return Ok(history.normalized());
+        let cursor = writer
+            .finish()
+            .map_err(|e| format!("生成备份压缩包失败：{e}"))?;
+        Ok(cursor.into_inner())
+    }
+
+    /// 从 zip 恢复：读取 all_fish.json 和所有 daily_catches_YYYY.json
+    pub fn from_backup_zip_bytes(bytes: &[u8]) -> Result<Self, String> {
+        use std::io::{Cursor, Read};
+        let mut archive = zip::ZipArchive::new(Cursor::new(bytes))
+            .map_err(|e| format!("备份不是有效的 zip 压缩包：{e}"))?;
+        let mut history = Self::default();
+        let mut found_any = false;
+        for i in 0..archive.len() {
+            let mut file = archive
+                .by_index(i)
+                .map_err(|e| format!("读取压缩包失败：{e}"))?;
+            if file.is_dir() {
+                continue;
+            }
+            let name = file.name().to_string();
+            let base = name.rsplit('/').next().unwrap_or(&name);
+            if base == "all_fish.json" {
+                let mut text = String::new();
+                file.read_to_string(&mut text)
+                    .map_err(|e| format!("读取 all_fish.json 失败：{e}"))?;
+                let value: serde_json::Value = serde_json::from_str(&text)
+                    .map_err(|e| format!("all_fish.json 不是有效的 JSON：{e}"))?;
+                if let Some(mw) = value.get("max_weights") {
+                    if let Ok(map) = serde_json::from_value::<BTreeMap<String, f64>>(mw.clone()) {
+                        history.max_weights = map;
+                    }
+                }
+                if let Some(sq) = value.get("selected_qualities") {
+                    if let Ok(map) = serde_json::from_value::<BTreeMap<String, Vec<String>>>(sq.clone()) {
+                        history.selected_qualities = map;
+                    }
+                }
+                found_any = true;
+            } else if let Some(year) = base
+                .strip_prefix("daily_catches_")
+                .and_then(|s| s.strip_suffix(".json"))
+            {
+                if year.len() != 4 || !year.chars().all(|c| c.is_ascii_digit()) {
+                    continue;
+                }
+                let mut text = String::new();
+                file.read_to_string(&mut text)
+                    .map_err(|e| format!("读取 {base} 失败：{e}"))?;
+                let value: serde_json::Value = serde_json::from_str(&text)
+                    .map_err(|e| format!("{base} 不是有效的 JSON：{e}"))?;
+                if let Some(days) = value.get("days").and_then(|v| v.as_object()) {
+                    for (date, day_value) in days {
+                        if let Ok(day) = serde_json::from_value::<CatchDay>(day_value.clone()) {
+                            if !day.counts.is_empty() || !day.qualities.is_empty() {
+                                history.days.insert(date.clone(), day);
+                            }
+                        }
+                    }
+                    found_any = true;
+                }
             }
         }
-        let has_days = history_value.get("days").map(|v| v.is_object()).unwrap_or(false);
-        if !has_days {
-            return Err("备份文件格式不正确：缺少 days 数据".into());
+        if !found_any {
+            return Err("压缩包中没有找到 all_fish.json 或每日钓获数据".into());
         }
-        let history: Self = serde_json::from_value(history_value.clone())
-            .map_err(|e| format!("备份文件格式不正确：{e}"))?;
         Ok(history.normalized())
     }
 
     pub fn save(&self) {
-        if let Ok(text) = serde_json::to_string_pretty(self) {
-            let _ = fs::write(daily_catches_path(), text);
+        let dir = data_dir();
+        let _ = fs::create_dir_all(&dir);
+        if let Ok(text) = self.all_fish_json_text() {
+            let _ = fs::write(all_fish_path(), text);
+        }
+        let year_groups = self.year_groups();
+        for (year, days) in &year_groups {
+            if let Ok(text) = Self::year_json_text(year, days) {
+                let _ = fs::write(year_catches_path(year), text);
+            }
+        }
+        // 清理已经没有任何日期的旧年份文件
+        if let Ok(entries) = fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                let Some(year) = name
+                    .strip_prefix("daily_catches_")
+                    .and_then(|s| s.strip_suffix(".json"))
+                else {
+                    continue;
+                };
+                if year.len() == 4 && year.chars().all(|c| c.is_ascii_digit()) && !year_groups.contains_key(year) {
+                    let _ = fs::remove_file(entry.path());
+                }
+            }
         }
     }
 
@@ -278,6 +440,17 @@ impl CatchHistory {
                 let day_entry = day.max_weights.entry(name.to_string()).or_insert(0.0);
                 if rounded > *day_entry {
                     *day_entry = rounded;
+                }
+                if let Some(q) = normalized_quality {
+                    let q_entry = day
+                        .quality_max_weights
+                        .entry(name.to_string())
+                        .or_default()
+                        .entry(q.to_string())
+                        .or_insert(0.0);
+                    if rounded > *q_entry {
+                        *q_entry = rounded;
+                    }
                 }
             }
             let entry = self.max_weights.entry(name.to_string()).or_insert(0.0);

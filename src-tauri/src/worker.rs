@@ -18,6 +18,8 @@ struct Fisher {
     waiting_bait: Option<i32>,
     last_reel_success: Option<String>,
     cast_no_effect_streak: u32,
+    pending_gamepad_reel_prime: bool,
+    cast_prompt_missing_started: Option<Instant>,
 }
 
 pub fn run_worker_loop(core: Arc<AppCore>) {
@@ -27,17 +29,28 @@ pub fn run_worker_loop(core: Arc<AppCore>) {
         waiting_bait: None,
         last_reel_success: None,
         cast_no_effect_streak: 0,
+        pending_gamepad_reel_prime: false,
+        cast_prompt_missing_started: None,
     };
     // Wait until the user resumes for the first time (and keep waiting while paused).
     while !f.core.exiting.load(Ordering::SeqCst) {
         while f.core.paused.load(Ordering::SeqCst) && !f.core.exiting.load(Ordering::SeqCst) {
             f.reset_cycle();
+            f.pending_gamepad_reel_prime = false;
             std::thread::sleep(Duration::from_millis(100));
         }
         if f.core.exiting.load(Ordering::SeqCst) {
             break;
         }
         f.reset_cycle();
+        // 与原版一致：恢复运行（或首次启动）时，如果启用了手柄，首次收竿前同步一次鼠标输入
+        f.pending_gamepad_reel_prime = f
+            .core
+            .config
+            .lock()
+            .unwrap()
+            .global_settings
+            .enable_gamepad;
         while f.core.is_active() {
             match f.state {
                 State::FindingPrompt => {
@@ -75,6 +88,7 @@ impl Fisher {
         self.waiting_bait = None;
         self.state = State::FindingPrompt;
         self.cast_no_effect_streak = 0;
+        self.cast_prompt_missing_started = None;
     }
 
     fn current_preset(&self) -> Option<crate::model::Preset> {
@@ -437,6 +451,9 @@ impl Fisher {
         if self.core.exiting.load(Ordering::SeqCst) {
             return false;
         }
+        if self.cast_prompt_missing_started.is_none() {
+            self.cast_prompt_missing_started = Some(Instant::now());
+        }
         self.core.set_status("抛竿阶段");
         self.core.log("正在寻找抛竿提示...");
         let start = Instant::now();
@@ -447,6 +464,7 @@ impl Fisher {
                 return false;
             }
             if self.handle_runtime_popup("抛竿阶段", 0.8) {
+                self.cast_prompt_missing_started = Some(Instant::now());
                 start = Instant::now();
                 continue;
             }
@@ -460,6 +478,7 @@ impl Fisher {
                 }
             }
             if let Some((key, found_region)) = found {
+                self.cast_prompt_missing_started = None;
                 self.core.log("检测到抛竿提示, 准备抛竿。");
                 let Some(initial_bait) = self.get_initial_bait_for_cast() else {
                     return false;
@@ -487,6 +506,15 @@ impl Fisher {
                 return self.handle_cast_verification_timeout(Some(initial_bait), gone);
             }
             self.msleep(200);
+        }
+        if self
+            .cast_prompt_missing_started
+            .map(|t| t.elapsed().as_secs_f64() >= 60.0)
+            .unwrap_or(false)
+        {
+            self.core.log("连续 60 秒未找到抛竿提示，已自动暂停。请检查是否在钓鱼点、游戏窗口是否正常。");
+            self.pause_with("未找到抛竿提示");
+            return false;
         }
         self.core.log("抛竿超时, 未找到抛竿提示。");
         false
@@ -553,9 +581,10 @@ impl Fisher {
             return false;
         };
         let mut start = Instant::now();
-        let timeout = 120.0f64;
+        let timeout = 60.0f64;
         let mut last_known_bait = initial_bait;
         let mut consecutive_none = 0;
+        let mut none_warned = false;
         let mut total_checks = 0;
         while start.elapsed().as_secs_f64() < timeout {
             if !self.core.is_active() {
@@ -569,6 +598,7 @@ impl Fisher {
             total_checks += 1;
             if let Some(cur) = current_bait {
                 consecutive_none = 0;
+                none_warned = false;
                 if initial_bait == -1 {
                     initial_bait = cur;
                     last_known_bait = cur;
@@ -606,17 +636,28 @@ impl Fisher {
                         continue;
                     }
                 }
-                if consecutive_none == 20 {
-                    break;
+                if consecutive_none == 20 && !none_warned {
+                    none_warned = true;
+                    self.core.log("[诊断] 连续多次未识别到鱼饵数量，继续等待咬钩（最长 60 秒）。");
                 }
             }
-            if total_checks % 20 == 0 && self.check_for_unhook(Some(initial_bait)) {
-                return false;
+            if total_checks % 20 == 0 {
+                if self.check_for_unhook(Some(initial_bait)) {
+                    return false;
+                }
+                // 等待期间出现抛竿提示，说明鱼线已收回（手动收杆、鱼跑了或脱钩）。
+                if self.find_any_prompt("cast_rod") || self.find_any_prompt("cast_rod_ice") {
+                    std::thread::sleep(Duration::from_millis(120));
+                    if self.find_any_prompt("cast_rod") || self.find_any_prompt("cast_rod_ice") {
+                        self.core.log("等待咬钩期间检测到抛竿提示，判定鱼线已收回，重新准备下一竿。");
+                        return false;
+                    }
+                }
             }
             self.msleep(50);
         }
         self.core.log(format!(
-            "等待咬钩超时。最后已知鱼饵: {}, 初始: {}",
+            "等待咬钩超时（60 秒）。最后已知鱼饵: {}, 初始: {}",
             last_known_bait, initial_bait
         ));
         false
@@ -656,8 +697,32 @@ impl Fisher {
         true
     }
 
+    fn prime_gamepad_reel_input(&mut self) -> bool {
+        if !self.pending_gamepad_reel_prime {
+            return true;
+        }
+        self.pending_gamepad_reel_prime = false;
+        let enabled = self.core.config.lock().unwrap().global_settings.enable_gamepad;
+        if !enabled {
+            return true;
+        }
+        self.core.log("手柄模式：首次收竿前同步鼠标输入。");
+        input::mouse_up_left();
+        input::mouse_down_left();
+        self.msleep(30);
+        input::mouse_up_left();
+        if !self.core.is_active() {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+        self.core.is_active()
+    }
+
     fn reel_in(&mut self) -> bool {
         if !self.core.is_active() {
+            return false;
+        }
+        if !self.prime_gamepad_reel_input() {
             return false;
         }
         self.last_reel_success = None;
@@ -947,9 +1012,7 @@ impl Fisher {
                 Some(data) => match core.ocr.validate_catch_name(&data) {
                     Err(e) => core.log(format!("渔获名称校验失败，已忽略本次识别结果: {e}")),
                     Ok(()) => {
-                        let name = if !data.canonical_name.trim().is_empty() {
-                            data.canonical_name.trim().to_string()
-                        } else if !data.name.trim().is_empty() {
+                        let name = if !data.name.trim().is_empty() {
                             data.name.trim().to_string()
                         } else {
                             data.canonical_name.trim().to_string()

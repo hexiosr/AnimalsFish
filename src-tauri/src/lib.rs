@@ -128,10 +128,17 @@ fn get_codex_fish_detail(
     state: State<'_, Arc<AppCore>>,
     fish_name: String,
     date: String,
+    quality: Option<String>,
 ) -> Option<codex::CodexFishDetail> {
     let catalog = state.ocr.fish_catalog();
     let history = state.catch_history.lock().unwrap();
-    codex::fish_detail(&history, &catalog, &fish_name, &date)
+    codex::fish_detail(
+        &history,
+        &catalog,
+        &fish_name,
+        &date,
+        quality.as_deref().unwrap_or(""),
+    )
 }
 
 #[tauri::command]
@@ -596,9 +603,9 @@ fn pick_codex_backup_path(save: bool, default_name: &str) -> Result<String, Stri
     #[cfg(windows)]
     {
         let title = if save {
-            "导出 AnimalsFish 图鉴备份"
+            "导出 AnimalsFish 图鉴备份压缩包"
         } else {
-            "选择 AnimalsFish 图鉴备份"
+            "选择 AnimalsFish 图鉴备份压缩包"
         };
         let dialog_kind = if save {
             "SaveFileDialog"
@@ -612,10 +619,10 @@ Add-Type -AssemblyName System.Windows.Forms
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $dialog = New-Object System.Windows.Forms.{dialog_kind}
 $dialog.Title = '{title}'
-$dialog.Filter = 'AnimalsFish 图鉴备份 (*.json)|*.json'
+$dialog.Filter = 'AnimalsFish 图鉴备份压缩包 (*.zip)|*.zip'
 $dialog.ValidateNames = $true
 if ($dialog -is [System.Windows.Forms.SaveFileDialog]) {{
-  $dialog.DefaultExt = 'json'
+  $dialog.DefaultExt = 'zip'
   $dialog.AddExtension = $true
   $dialog.OverwritePrompt = $true
   $dialog.FileName = '{default_name}'
@@ -656,18 +663,18 @@ if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{
 #[tauri::command]
 fn export_codex_backup(state: State<'_, Arc<AppCore>>) -> Result<String, String> {
     let default_name = format!(
-        "AnimalsFish_图鉴备份_{}.json",
+        "AnimalsFish_图鉴备份_{}.zip",
         vision::chrono_like_timestamp()
     );
     let path = pick_codex_backup_path(true, &default_name)?;
-    let json = state.export_catch_history_json()?;
+    let bytes = state.export_catch_history_zip()?;
     let path = std::path::PathBuf::from(path);
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() && !parent.is_dir() {
             return Err("选择的导出位置不存在".into());
         }
     }
-    std::fs::write(&path, json.as_bytes()).map_err(|e| format!("保存图鉴备份失败：{e}"))?;
+    std::fs::write(&path, bytes.as_slice()).map_err(|e| format!("保存图鉴备份失败：{e}"))?;
     state.log(format!("已导出图鉴备份: {}", path.display()));
     Ok(path.to_string_lossy().to_string())
 }
@@ -699,12 +706,12 @@ fn import_codex_backup(state: State<'_, Arc<AppCore>>) -> Result<CatchHistoryVie
     if !std::path::Path::new(&path)
         .extension()
         .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("json"))
+        .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
     {
-        return Err("请选择 .json 格式的图鉴备份文件".into());
+        return Err("请选择 .zip 格式的图鉴备份压缩包".into());
     }
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("读取备份文件失败：{e}"))?;
-    let history = CatchHistory::from_backup_json(&text)?;
+    let bytes = std::fs::read(&path).map_err(|e| format!("读取备份文件失败：{e}"))?;
+    let history = CatchHistory::from_backup_zip_bytes(&bytes)?;
     let view = state.replace_catch_history(history);
     state.log(format!("已恢复图鉴备份: {path}"));
     Ok(view)

@@ -106,9 +106,9 @@ impl AppCore {
         Self::history_view(&history)
     }
 
-    pub fn export_catch_history_json(&self) -> Result<String, String> {
+    pub fn export_catch_history_zip(&self) -> Result<Vec<u8>, String> {
         let history = self.catch_history.lock().unwrap().clone();
-        history.to_backup_json()
+        history.to_backup_zip_bytes()
     }
 
     pub fn replace_catch_history(&self, history: CatchHistory) -> CatchHistoryView {
@@ -153,7 +153,7 @@ impl AppCore {
     }
 
     pub fn log(&self, msg: impl Into<String>) {
-        let m = msg.into();
+        let m = format!("[{}] {}", crate::model::local_datetime_string(), msg.into());
         if let Ok(mut logs) = self.logs.lock() {
             logs.push(m.clone());
             let len = logs.len();

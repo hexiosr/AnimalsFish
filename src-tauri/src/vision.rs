@@ -6,13 +6,19 @@ use std::sync::Mutex;
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
     BitBlt, ClientToScreen, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject,
-    GetDC, GetDIBits, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT,
-    DIB_RGB_COLORS, HGDIOBJ, ROP_CODE, SRCCOPY,
+    GetDC, GetDIBits, HBITMAP, HDC, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+    CAPTUREBLT, DIB_RGB_COLORS, HGDIOBJ, ROP_CODE, SRCCOPY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GetClientRect, GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN,
+    FindWindowW, GetClientRect, GetSystemMetrics, GetTopWindow, GetWindow, GetWindowRect, IsIconic,
+    IsWindowVisible, GW_HWNDNEXT, SM_CXSCREEN, SM_CYSCREEN,
 };
 use windows::core::PCWSTR;
+
+#[link(name = "user32")]
+extern "system" {
+    fn PrintWindow(hwnd: *mut std::ffi::c_void, hdc: *mut std::ffi::c_void, flags: u32) -> i32;
+}
 
 pub const BASE_W: f64 = 2560.0;
 pub const BASE_H: f64 = 1440.0;
@@ -93,6 +99,135 @@ pub struct Vision {
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+unsafe fn bitmap_to_rgb(mem_dc: HDC, bmp: HBITMAP, w: i32, h: i32) -> Option<RgbImage> {
+    let mut bmi = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w,
+            biHeight: -h,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut buf = vec![0u8; (w * h * 4) as usize];
+    let lines = GetDIBits(
+        mem_dc,
+        bmp,
+        0,
+        h as u32,
+        Some(buf.as_mut_ptr() as *mut _),
+        &mut bmi,
+        DIB_RGB_COLORS,
+    );
+    if lines == 0 {
+        return None;
+    }
+    let mut out = RgbImage::new(w as u32, h as u32);
+    for (i, px) in out.pixels_mut().enumerate() {
+        let b = buf[i * 4];
+        let g = buf[i * 4 + 1];
+        let r = buf[i * 4 + 2];
+        *px = image::Rgb([r, g, b]);
+    }
+    Some(out)
+}
+
+/// 检查游戏窗口表面指定区域上方是否有其他可见窗口遮挡（按 Z 序遍历顶层窗口）。
+unsafe fn region_is_occluded(hwnd: HWND, x: i32, y: i32, w: i32, h: i32) -> bool {
+    let mut cur = match GetTopWindow(HWND(std::ptr::null_mut())) {
+        Ok(h) => h,
+        Err(_) => return true,
+    };
+    let mut guard = 0;
+    loop {
+        if cur.0.is_null() {
+            return true;
+        }
+        if cur == hwnd {
+            return false;
+        }
+        if guard > 4096 {
+            return true;
+        }
+        guard += 1;
+        if IsWindowVisible(cur).as_bool() && !IsIconic(cur).as_bool() {
+            let mut r = RECT::default();
+            if GetWindowRect(cur, &mut r).is_ok()
+                && r.right > x
+                && r.left < x + w
+                && r.bottom > y
+                && r.top < y + h
+            {
+                return true;
+            }
+        }
+        cur = match GetWindow(cur, GW_HWNDNEXT) {
+            Ok(n) => n,
+            Err(_) => return true,
+        };
+    }
+}
+
+/// 通过 PrintWindow 捕获窗口客户区内容，不受其他通知/窗口遮挡影响。
+unsafe fn capture_window_region(
+    hwnd: HWND,
+    cw: i32,
+    ch: i32,
+    rx: i32,
+    ry: i32,
+    w: i32,
+    h: i32,
+) -> Option<RgbImage> {
+    if cw <= 0 || ch <= 0 || w <= 0 || h <= 0 || rx < 0 || ry < 0 || rx + w > cw || ry + h > ch {
+        return None;
+    }
+    let screen_dc = GetDC(HWND(std::ptr::null_mut()));
+    if screen_dc.0.is_null() {
+        return None;
+    }
+    let full_dc = CreateCompatibleDC(screen_dc);
+    if full_dc.0.is_null() {
+        ReleaseDC(HWND(std::ptr::null_mut()), screen_dc);
+        return None;
+    }
+    let full_bmp = CreateCompatibleBitmap(screen_dc, cw, ch);
+    if full_bmp.0.is_null() {
+        DeleteDC(full_dc);
+        ReleaseDC(HWND(std::ptr::null_mut()), screen_dc);
+        return None;
+    }
+    let old_full = SelectObject(full_dc, HGDIOBJ(full_bmp.0));
+    let mut out: Option<RgbImage> = None;
+    // PW_CLIENTONLY (1) | PW_RENDERFULLCONTENT (2)
+    if PrintWindow(hwnd.0, full_dc.0, 3) != 0 {
+        let crop_dc = CreateCompatibleDC(screen_dc);
+        if !crop_dc.0.is_null() {
+            let crop_bmp = CreateCompatibleBitmap(screen_dc, w, h);
+            if !crop_bmp.0.is_null() {
+                let old_crop = SelectObject(crop_dc, HGDIOBJ(crop_bmp.0));
+                if BitBlt(crop_dc, 0, 0, w, h, full_dc, rx, ry, SRCCOPY).is_ok() {
+                    if let Some(img) = bitmap_to_rgb(crop_dc, crop_bmp, w, h) {
+                        if img.pixels().any(|p| p[0] != 0 || p[1] != 0 || p[2] != 0) {
+                            out = Some(img);
+                        }
+                    }
+                }
+                SelectObject(crop_dc, old_crop);
+                let _ = DeleteObject(crop_bmp);
+            }
+            let _ = DeleteDC(crop_dc);
+        }
+    }
+    SelectObject(full_dc, old_full);
+    let _ = DeleteObject(full_bmp);
+    let _ = DeleteDC(full_dc);
+    let _ = ReleaseDC(HWND(std::ptr::null_mut()), screen_dc);
+    out
 }
 
 pub fn find_game_window() -> HWND {
@@ -224,6 +359,25 @@ impl Vision {
     pub fn capture_abs(&self, x: i32, y: i32, w: i32, h: i32) -> Option<RgbImage> {
         let w = w.max(1);
         let h = h.max(1);
+        let m = self.metrics();
+        let hwnd = HWND(m.hwnd as *mut std::ffi::c_void);
+        if !hwnd.0.is_null() && m.width > 0 && m.height > 0 {
+            let rx = x - m.offset_x;
+            let ry = y - m.offset_y;
+            if rx >= 0 && ry >= 0 && rx + w <= m.width && ry + h <= m.height {
+                if unsafe { region_is_occluded(hwnd, x, y, w, h) } {
+                    if let Some(img) = unsafe { capture_window_region(hwnd, m.width, m.height, rx, ry, w, h) } {
+                        return Some(img);
+                    }
+                }
+            }
+        }
+        self.capture_screen_abs(x, y, w, h)
+    }
+
+    fn capture_screen_abs(&self, x: i32, y: i32, w: i32, h: i32) -> Option<RgbImage> {
+        let w = w.max(1);
+        let h = h.max(1);
         unsafe {
             let screen_dc = GetDC(HWND(std::ptr::null_mut()));
             if screen_dc.0.is_null() {
@@ -243,40 +397,12 @@ impl Vision {
             let old = SelectObject(mem_dc, HGDIOBJ(bmp.0));
             let rop = ROP_CODE(SRCCOPY.0 | CAPTUREBLT.0);
             let _ = BitBlt(mem_dc, 0, 0, w, h, screen_dc, x, y, rop);
-            let mut bmi = BITMAPINFO {
-                bmiHeader: BITMAPINFOHEADER {
-                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                    biWidth: w,
-                    biHeight: -h,
-                    biPlanes: 1,
-                    biBitCount: 32,
-                    biCompression: BI_RGB.0,
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
-            let mut buf = vec![0u8; (w * h * 4) as usize];
-            GetDIBits(
-                mem_dc,
-                bmp,
-                0,
-                h as u32,
-                Some(buf.as_mut_ptr() as *mut _),
-                &mut bmi,
-                DIB_RGB_COLORS,
-            );
+            let out = bitmap_to_rgb(mem_dc, bmp, w, h);
             SelectObject(mem_dc, old);
             let _ = DeleteObject(bmp);
             let _ = DeleteDC(mem_dc);
             let _ = ReleaseDC(HWND(std::ptr::null_mut()), screen_dc);
-            let mut out = RgbImage::new(w as u32, h as u32);
-            for (i, px) in out.pixels_mut().enumerate() {
-                let b = buf[i * 4];
-                let g = buf[i * 4 + 1];
-                let r = buf[i * 4 + 2];
-                *px = image::Rgb([r, g, b]);
-            }
-            Some(out)
+            out
         }
     }
 
