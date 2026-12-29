@@ -9,6 +9,3 @@
 
 - 用户配置目录：`%APPDATA%\AnimalsFishRust`
 
-## 图鉴说明
-
-![AnimalsFish 每日钓获视图](docs/screenshot-day.png)
