@@ -22,12 +22,18 @@ pub fn config_path() -> PathBuf {
     data_dir().join("config.json")
 }
 
+pub fn catches_dir() -> PathBuf {
+    let dir = data_dir().join("catches");
+    let _ = fs::create_dir_all(&dir);
+    dir
+}
+
 pub fn all_fish_path() -> PathBuf {
-    data_dir().join("all_fish.json")
+    catches_dir().join("all_fish.json")
 }
 
 pub fn year_catches_path(year: &str) -> PathBuf {
-    data_dir().join(format!("daily_catches_{year}.json"))
+    catches_dir().join(format!("daily_catches_{year}.json"))
 }
 
 fn year_key_for_date(date: &str) -> String {
@@ -158,7 +164,7 @@ impl CatchHistory {
             }
         }
         // 每日钓鱼记录按年分文件 daily_catches_YYYY.json
-        if let Ok(entries) = fs::read_dir(data_dir()) {
+        if let Ok(entries) = fs::read_dir(catches_dir()) {
             for entry in entries.flatten() {
                 let name = entry.file_name().to_string_lossy().to_string();
                 let Some(year) = name
@@ -295,27 +301,40 @@ impl CatchHistory {
         .map_err(|e| format!("生成 {year} 年每日钓获数据失败：{e}"))
     }
 
-    /// 导出为 zip：all_fish.json（全部鱼类数据）+ daily_catches_YYYY.json（按年每日钓获）
+    /// 导出为 zip：直接打包 catches 文件夹里的 all_fish.json + daily_catches_YYYY.json
     pub fn to_backup_zip_bytes(&self) -> Result<Vec<u8>, String> {
         use std::io::{Cursor, Write};
+        self.save();
+        let dir = catches_dir();
+        let mut files: Vec<(String, PathBuf)> = fs::read_dir(&dir)
+            .map_err(|e| format!("读取图鉴数据文件夹失败：{e}"))?
+            .flatten()
+            .filter_map(|entry| {
+                if !entry.path().is_file() {
+                    return None;
+                }
+                let name = entry.file_name().to_string_lossy().to_string();
+                let is_target = name == "all_fish.json"
+                    || (name.starts_with("daily_catches_") && name.ends_with(".json"));
+                if is_target {
+                    Some((name, entry.path()))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        files.sort_by(|a, b| a.0.cmp(&b.0));
         let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
         let options = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Deflated);
-        writer
-            .start_file("all_fish.json", options)
-            .map_err(|e| format!("创建备份压缩包失败：{e}"))?;
-        writer
-            .write_all(self.all_fish_json_text()?.as_bytes())
-            .map_err(|e| format!("写入全部鱼类数据失败：{e}"))?;
-        let year_groups = self.year_groups();
-        for (year, days) in &year_groups {
-            let name = format!("daily_catches_{year}.json");
+        for (name, path) in files {
+            let bytes = fs::read(&path).map_err(|e| format!("读取 {name} 失败：{e}"))?;
             writer
                 .start_file(name, options)
                 .map_err(|e| format!("创建备份压缩包失败：{e}"))?;
             writer
-                .write_all(Self::year_json_text(year, days)?.as_bytes())
-                .map_err(|e| format!("写入 {year} 年钓获数据失败：{e}"))?;
+                .write_all(&bytes)
+                .map_err(|e| format!("写入备份压缩包失败：{e}"))?;
         }
         let cursor = writer
             .finish()
@@ -387,7 +406,7 @@ impl CatchHistory {
     }
 
     pub fn save(&self) {
-        let dir = data_dir();
+        let dir = catches_dir();
         let _ = fs::create_dir_all(&dir);
         if let Ok(text) = self.all_fish_json_text() {
             let _ = fs::write(all_fish_path(), text);

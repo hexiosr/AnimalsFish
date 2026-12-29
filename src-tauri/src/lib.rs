@@ -953,7 +953,7 @@ fn open_github() -> Result<(), String> {
 
 #[tauri::command]
 fn open_data_folder() -> Result<(), String> {
-    let dir = model::data_dir();
+    let dir = model::catches_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let _ = std::process::Command::new("explorer").arg(&dir).spawn();
     Ok(())
