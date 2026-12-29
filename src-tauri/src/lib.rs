@@ -903,6 +903,18 @@ fn save_global_settings(
 }
 
 #[tauri::command]
+fn set_auto_update(state: State<'_, Arc<AppCore>>, value: bool) -> Result<ConfigData, String> {
+    let snapshot = {
+        let mut cfg = state.config.lock().unwrap();
+        cfg.global_settings.auto_update = value;
+        cfg.save();
+        cfg.clone()
+    };
+    state.emit_config();
+    Ok(snapshot)
+}
+
+#[tauri::command]
 fn set_always_on_top(
     state: State<'_, Arc<AppCore>>,
     window: WebviewWindow,
@@ -1105,6 +1117,7 @@ pub fn run() {
             rename_preset,
             delete_preset,
             save_global_settings,
+            set_auto_update,
             set_always_on_top,
             reset_hotkeys,
             toggle_script,

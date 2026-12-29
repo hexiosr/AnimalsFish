@@ -1,7 +1,7 @@
 {
   "name": "animalsfish",
   "private": true,
-  "version": "1.1.6",
+  "version": "1.1.7",
   "description": "AnimalsFish 辅助钓鱼工具",
   "scripts": {
     "tauri": "tauri",

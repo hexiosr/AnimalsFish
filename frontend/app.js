@@ -957,6 +957,10 @@ function getFishIconPath(fish) {
   }
   return '';
 }
+function fishZoomStyle(src) {
+  const zoom = window.FISH_ZOOM_MAP?.[src];
+  return zoom && zoom > 1.01 ? ` style="--fish-zoom:${zoom}"` : '';
+}
 function getFishForms(fish) {
   const map = window.FISH_FORM_MAP || {};
   const candidates = [fish?.name, fish?.name_tw, ...(fish?.aliases || []), fish?.image_name].filter(Boolean);
@@ -1045,7 +1049,7 @@ function fishCardHtml(entry, isDayView) {
     if (qi >= 0 && forms[qi]?.src) iconPath = forms[qi].src;
   }
   const art = iconPath
-    ? `<div class="fish-art"><img src="${escapeHtml(iconPath)}" alt="${escapeHtml(fish.name)}" draggable="false" loading="lazy" onerror="this.parentElement.classList.add('no-icon');this.remove()">${ICONS.fish}</div>`
+    ? `<div class="fish-art"><img src="${escapeHtml(iconPath)}"${fishZoomStyle(iconPath)} alt="${escapeHtml(fish.name)}" draggable="false" loading="lazy" onerror="this.parentElement.classList.add('no-icon');this.remove()">${ICONS.fish}</div>`
     : `<div class="fish-art no-icon">${ICONS.fish}</div>`;
   const caught = isDayView ? Number(entry.count || 0) > 0 : !!entry.caught;
   let badgeHtml = '';
@@ -1280,7 +1284,7 @@ async function renderCodexModal() {
   const iconPath = form ? form.src : getFishIconPath(fish);
   const art = `<div class="modal-fish-art ${iconPath ? '' : 'no-icon'}">${
     iconPath
-      ? `<img src="${escapeHtml(iconPath)}" alt="${escapeHtml(fish.name)}${form ? ` ${escapeHtml(form.label || '')}` : ''}" draggable="false" onerror="this.remove();this.parentElement.classList.add('no-icon')">`
+      ? `<img src="${escapeHtml(iconPath)}"${fishZoomStyle(iconPath)} alt="${escapeHtml(fish.name)}${form ? ` ${escapeHtml(form.label || '')}` : ''}" draggable="false" onerror="this.remove();this.parentElement.classList.add('no-icon')">`
       : ''
   }${ICONS.fish}</div>`;
   const formSwitcher = !isDayView && forms.length > 1 ? `<div class="modal-form-switcher">
@@ -1611,7 +1615,13 @@ function setFilterOpen(open) {
 }
 function setCodexDate(dateKey) {
   state.codexDate = dateKey || '';
-  if (state.codexDate) state.calendarMonth = state.codexDate.slice(0, 7);
+  if (state.codexDate) {
+    state.calendarMonth = state.codexDate.slice(0, 7);
+    const [y, m, d] = state.codexDate.split('-');
+    if (y && m && d) {
+      toast(`已选择 ${y}年${Number(m)}月${Number(d)}日`, 'info', 1800);
+    }
+  }
   setCalendarOpen(false);
   renderCodex();
 }
@@ -1798,7 +1808,13 @@ function bindStaticEvents() {
 
   $('autoUpdateSwitch')?.addEventListener('click', async () => {
     const next = !(state.config.global_settings.auto_update !== false);
-    const cfg = await saveGlobal({ auto_update: next });
+    let cfg = null;
+    try {
+      cfg = await call('set_auto_update', { value: next });
+      if (cfg) applyConfig(cfg, false);
+    } catch (e) {
+      toast(`保存设置失败：${errMsg(e)}`, 'error');
+    }
     if (!cfg) return;
     ui.promptedUpdateVersion = '';
     if (next) {
@@ -1870,7 +1886,7 @@ function bindStaticEvents() {
     try {
       await call('open_data_folder');
     } catch (e) {
-      toast(`打开文件位置失败：${errMsg(e)}`, 'error');
+      toast(`打开钓鱼存档位置失败：${errMsg(e)}`, 'error');
     }
   });
   $('codexClearBtn')?.addEventListener('click', clearCodex);
