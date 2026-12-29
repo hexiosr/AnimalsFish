@@ -1782,6 +1782,23 @@ html[data-theme="dark"] .modal h3.update-modal-title {
 }
 .update-progress.hidden { display: none; }
 .update-progress-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.update-progress-head-right { display: flex; align-items: center; gap: 6px; }
+.update-progress-cancel {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+.update-progress-cancel:hover { background: rgba(239, 68, 68, 0.12); color: #dc2626; }
+.update-progress-cancel:disabled { opacity: 0.45; cursor: default; }
 .update-progress-title { font-size: 12px; font-weight: 700; color: var(--text-strong); }
 .update-progress-percent { font-size: 12px; font-weight: 700; color: var(--blue); font-variant-numeric: tabular-nums; }
 .update-progress-track {

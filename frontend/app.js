@@ -591,9 +591,10 @@ function openSwitchKeyDropdown() {
 }
 
 // ---------- modal ----------
-function openModal({ title, message = '', input = undefined, placeholder = '', confirmText = '确定', danger = false, titleClass = '' }) {
+function openModal({ title, message = '', input = undefined, placeholder = '', confirmText = '确定', danger = false, titleClass = '', dismissible = true }) {
   return new Promise((resolve) => {
     ui.modalResolve = resolve;
+    ui.modalDismissible = dismissible;
     const titleEl = $('modalTitle');
     titleEl.textContent = title;
     titleEl.className = titleClass;
@@ -629,6 +630,7 @@ function openModal({ title, message = '', input = undefined, placeholder = '', c
 
 function closeModal(result) {
   $('modalBackdrop').classList.add('hidden');
+  ui.modalDismissible = true;
   const r = ui.modalResolve;
   ui.modalResolve = null;
   if (r) r(result);
@@ -2025,10 +2027,20 @@ function bindStaticEvents() {
     }
   });
 
+  $('updateProgressCancel')?.addEventListener('click', async () => {
+    const cancelBtn = $('updateProgressCancel');
+    if (cancelBtn) cancelBtn.disabled = true;
+    try {
+      await call('cancel_update_download');
+    } catch (e) {
+      if (cancelBtn) cancelBtn.disabled = false;
+      toast(`取消下载失败：${errMsg(e)}`, 'error', 2400);
+    }
+  });
   $('modalCancel').addEventListener('click', () => closeModal(false));
   $('modalConfirm').addEventListener('click', confirmModal);
   $('modalBackdrop').addEventListener('mousedown', (e) => {
-    if (e.target === $('modalBackdrop')) closeModal(false);
+    if (e.target === $('modalBackdrop') && ui.modalDismissible !== false) closeModal(false);
   });
   $('modalInput').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
@@ -2212,6 +2224,8 @@ function formatBytes(bytes) {
 
 function hideUpdateProgress() {
   $('updateProgress')?.classList.add('hidden');
+  const cancelBtn = $('updateProgressCancel');
+  if (cancelBtn) cancelBtn.disabled = false;
 }
 
 function applyUpdateProgress(payload) {
@@ -2227,6 +2241,8 @@ function applyUpdateProgress(payload) {
   const meta = $('updateProgressMeta');
   const version = payload.version || state.updateInfo?.latest_version || '';
   panel.classList.remove('hidden');
+  const cancelBtn = $('updateProgressCancel');
+  if (cancelBtn) cancelBtn.disabled = false;
   if (title) title.textContent = version ? `正在下载更新 v${version}` : '正在下载更新';
   if (percent) percent.textContent = total > 0 ? `${pct}%` : '';
   if (track) track.classList.toggle('indeterminate', total <= 0);
@@ -2284,6 +2300,7 @@ async function promptUpdate(info) {
     titleClass: 'update-modal-title',
     message: messageLines.join('\n'),
     confirmText: '下载并更新',
+    dismissible: false,
   });
   if (!ok) return false;
   const btn = $('updateBtn');
@@ -2296,10 +2313,15 @@ async function promptUpdate(info) {
     toast('更新已下载，程序即将重启完成更新', 'success', 2600);
     return true;
   } catch (e) {
+    const msg = errMsg(e);
     hideUpdateProgress();
     btn?.classList.remove('updating');
     renderUpdateIndicator();
-    toast(`更新失败：${errMsg(e)}`, 'error', 3600);
+    if (msg.includes('已取消')) {
+      toast('已取消下载更新', 'info', 1800);
+    } else {
+      toast(`更新失败：${msg}`, 'error', 3600);
+    }
     return false;
   }
 }

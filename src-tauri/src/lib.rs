@@ -492,6 +492,7 @@ fn install_update(
     }
     let new_exe = updates_dir.join("AnimalsFish-win64.exe");
     let total_size = size.unwrap_or(0);
+    state.update_cancel.store(false, Ordering::SeqCst);
 
     // 大陆网络直连 GitHub Release 可能超时或被重置：先直连，失败后依次尝试备用加速线路。
     let mut download_urls = vec![url.clone()];
@@ -506,6 +507,10 @@ fn install_update(
     let mut last_error = String::new();
     let mut downloaded_ok = false;
     for (idx, candidate) in download_urls.iter().enumerate() {
+        if state.update_cancel.load(Ordering::SeqCst) {
+            let _ = std::fs::remove_file(&new_exe);
+            return Err("已取消下载更新".into());
+        }
         let _ = std::fs::remove_file(&new_exe);
         if idx == 0 {
             state.log("开始下载更新...");
@@ -558,6 +563,12 @@ fn install_update(
         let mut last_emit = Instant::now();
         let mut wait_failed = false;
         let status = loop {
+            if state.update_cancel.load(Ordering::SeqCst) {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = std::fs::remove_file(&new_exe);
+                return Err("已取消下载更新".into());
+            }
             match child.try_wait() {
                 Ok(Some(status)) => break Some(status),
                 Ok(None) => {
@@ -616,6 +627,10 @@ fn install_update(
         } else {
             format!("下载更新失败（已尝试备用线路）：{last_error}")
         });
+    }
+    if state.update_cancel.load(Ordering::SeqCst) {
+        let _ = std::fs::remove_file(&new_exe);
+        return Err("已取消下载更新".into());
     }
     let downloaded = std::fs::metadata(&new_exe).map(|m| m.len()).unwrap_or(0);
     let _ = app.emit(
@@ -903,6 +918,11 @@ fn save_global_settings(
 }
 
 #[tauri::command]
+fn cancel_update_download(state: State<'_, Arc<AppCore>>) {
+    state.update_cancel.store(true, Ordering::SeqCst);
+}
+
+#[tauri::command]
 fn set_auto_update(state: State<'_, Arc<AppCore>>, value: bool) -> Result<ConfigData, String> {
     let snapshot = {
         let mut cfg = state.config.lock().unwrap();
@@ -1118,6 +1138,7 @@ pub fn run() {
             delete_preset,
             save_global_settings,
             set_auto_update,
+            cancel_update_download,
             set_always_on_top,
             reset_hotkeys,
             toggle_script,

@@ -23,6 +23,7 @@ pub struct AppCore {
     pub debug_last: Mutex<Option<String>>,
     pub gamepad_capture: AtomicBool,
     pub catch_history: Mutex<CatchHistory>,
+    pub update_cancel: AtomicBool,
 }
 
 impl AppCore {
@@ -54,6 +55,7 @@ impl AppCore {
             debug_last: Mutex::new(None),
             gamepad_capture: AtomicBool::new(false),
             catch_history: Mutex::new(CatchHistory::load()),
+            update_cancel: AtomicBool::new(false),
         })
     }
 
