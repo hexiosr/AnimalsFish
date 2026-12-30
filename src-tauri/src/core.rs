@@ -383,8 +383,8 @@ impl AppCore {
                         core.log("游戏窗口已恢复，继续检测弹窗。");
                         minimized_logged = false;
                     }
-                    if core.is_active() && crate::vision::cursor_in_game_window(&m) == Some(false) {
-                        core.pause(Some("鼠标已移出游戏窗口"));
+                    if core.is_active() && crate::vision::game_window_has_focus(&m) == Some(false) {
+                        core.pause(Some("游戏窗口已失去焦点"));
                         continue;
                     }
                     if core.vision.find_popup_exclamation(0.7).is_some() {

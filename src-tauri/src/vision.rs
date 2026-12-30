@@ -10,7 +10,7 @@ use windows::Win32::Graphics::Gdi::{
     CAPTUREBLT, DIB_RGB_COLORS, HGDIOBJ, ROP_CODE, SRCCOPY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GetClientRect, GetCursorPos, GetSystemMetrics, GetTopWindow, GetWindow,
+    FindWindowW, GetClientRect, GetForegroundWindow, GetSystemMetrics, GetTopWindow, GetWindow,
     GetWindowRect, IsIconic, IsWindowVisible, GW_HWNDNEXT, SM_CXSCREEN, SM_CYSCREEN,
 };
 use windows::core::PCWSTR;
@@ -244,23 +244,15 @@ pub fn find_game_window() -> HWND {
     HWND(std::ptr::null_mut())
 }
 
-/// 返回当前鼠标是否位于游戏窗口客户区内；未找到游戏窗口时返回 None。
-pub fn cursor_in_game_window(m: &WindowMetrics) -> Option<bool> {
-    if m.hwnd == 0 || m.width <= 0 || m.height <= 0 {
+/// 返回游戏窗口当前是否处于前台焦点；未找到游戏窗口时返回 None。
+pub fn game_window_has_focus(m: &WindowMetrics) -> Option<bool> {
+    if m.hwnd == 0 {
         return None;
     }
     unsafe {
-        let mut pt = POINT::default();
-        if GetCursorPos(&mut pt).is_ok() {
-            return Some(
-                pt.x >= m.offset_x
-                    && pt.x < m.offset_x + m.width
-                    && pt.y >= m.offset_y
-                    && pt.y < m.offset_y + m.height,
-            );
-        }
+        let foreground = GetForegroundWindow();
+        Some(foreground.0 as isize == m.hwnd)
     }
-    None
 }
 
 impl Vision {
