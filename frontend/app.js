@@ -1418,7 +1418,7 @@ async function renderCodexModal() {
     </div>
     <div class="modal-section modal-weight-row">
       <label class="modal-weight-label" for="codexMaxWeight">最大重量</label>
-      <input class="modal-weight-input" id="codexMaxWeight" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="${escapeHtml(formatWeight(maxWeight))}" ${isDayView ? 'readonly' : ''} aria-label="最大重量（kg）" />
+      <input class="modal-weight-input" id="codexMaxWeight" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="${escapeHtml(formatWeight(maxWeight))}" ${isDayView ? 'readonly tabindex="-1"' : ''} aria-label="最大重量（kg）" />
       <span class="modal-weight-unit">kg</span>
     </div>`;
 }

@@ -2228,4 +2228,4 @@ html[data-theme="dark"] .modal-form-dot.active { background: var(--q-color); box
   display: inline-block;
   line-height: 24px;
 }
-.modal-weight-input[readonly] { opacity: 0.72; cursor: default; }
+.modal-weight-input[readonly] { opacity: 0.72; cursor: default; caret-color: transparent; user-select: none; pointer-events: none; }
