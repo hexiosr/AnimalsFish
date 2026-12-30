@@ -1,6 +1,6 @@
 [package]
 name = "animalsfish"
-version = "1.2.3"
+version = "1.2.4"
 description = "AnimalsFish 辅助钓鱼工具"
 edition = "2021"
 

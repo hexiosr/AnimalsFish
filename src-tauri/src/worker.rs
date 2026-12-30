@@ -43,6 +43,8 @@ pub fn run_worker_loop(core: Arc<AppCore>) {
             break;
         }
         f.reset_cycle();
+        // 暂停恢复后先按当前画面识别状态，避免已抛竿时又从头等待抛竿。
+        f.restore_state_after_resume();
         // 与原版一致：恢复运行（或首次启动）时，如果启用了手柄，首次收竿前同步一次鼠标输入
         f.pending_gamepad_reel_prime = f
             .core
@@ -93,6 +95,40 @@ impl Fisher {
         self.state = State::FindingPrompt;
         self.cast_no_effect_streak = 0;
         self.cast_prompt_missing_started = None;
+    }
+
+    fn restore_state_after_resume(&mut self) {
+        let start = Instant::now();
+        while start.elapsed().as_secs_f64() < 1.2 {
+            if !self.core.is_active() {
+                return;
+            }
+            if self.popup_shangyu_visible() {
+                self.core.log("检测到当前处于渔获弹窗，正在恢复处理...");
+                if self.close_catch_popup() {
+                    self.sync_state_after_catch_popup();
+                } else {
+                    self.reset_cycle();
+                }
+                return;
+            }
+            if self.find_any_prompt("wait_bite") {
+                self.waiting_bait = self.read_initial_bait();
+                self.state = State::WaitingForBite;
+                self.core.log("检测到当前已抛竿，恢复等待咬钩状态。");
+                self.core.set_status("等待咬钩");
+                return;
+            }
+            if self.find_any_prompt("cast_rod") || self.find_any_prompt("cast_rod_ice") {
+                self.reset_cycle();
+                return;
+            }
+            self.msleep(120);
+        }
+        if self.core.is_active() {
+            self.core.log("未能识别当前钓鱼状态，重新寻找抛竿提示。");
+        }
+        self.reset_cycle();
     }
 
     fn current_preset(&self) -> Option<crate::model::Preset> {
