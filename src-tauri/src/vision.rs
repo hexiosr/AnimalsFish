@@ -1,7 +1,7 @@
 use image::{imageops::FilterType, DynamicImage, GrayImage, RgbImage, RgbaImage};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
@@ -42,8 +42,6 @@ pub struct WindowMetrics {
     pub offset_y: i32,
     pub width: i32,
     pub height: i32,
-    pub screen_w: i32,
-    pub screen_h: i32,
     pub scale_x: f64,
     pub scale_y: f64,
 }
@@ -56,8 +54,6 @@ impl Default for WindowMetrics {
             offset_y: 0,
             width: 1920,
             height: 1080,
-            screen_w: 1920,
-            screen_h: 1080,
             scale_x: 0.75,
             scale_y: 0.75,
         }
@@ -93,7 +89,7 @@ struct ScaledTemplate {
 pub struct Vision {
     pub metrics: Mutex<WindowMetrics>,
     raw: HashMap<String, RawTemplate>,
-    scaled: Mutex<HashMap<String, ScaledTemplate>>,
+    scaled: Mutex<HashMap<String, Arc<ScaledTemplate>>>,
     pub resource_root: PathBuf,
 }
 
@@ -197,7 +193,7 @@ unsafe fn capture_window_region(
     }
     let full_bmp = CreateCompatibleBitmap(screen_dc, cw, ch);
     if full_bmp.0.is_null() {
-        DeleteDC(full_dc);
+        let _ = DeleteDC(full_dc);
         ReleaseDC(HWND(std::ptr::null_mut()), screen_dc);
         return None;
     }
@@ -324,8 +320,6 @@ impl Vision {
                         offset_y: pt.y,
                         width: w,
                         height: h,
-                        screen_w,
-                        screen_h,
                         scale_x: w as f64 / BASE_W,
                         scale_y: h as f64 / BASE_H,
                     }
@@ -336,15 +330,23 @@ impl Vision {
                 Self::fullscreen_metrics(screen_w, screen_h)
             }
         };
+        let prev = self.metrics.lock().map(|g| *g).unwrap_or_default();
+        let geometry_changed = prev.hwnd != m.hwnd
+            || prev.offset_x != m.offset_x
+            || prev.offset_y != m.offset_y
+            || prev.width != m.width
+            || prev.height != m.height
+            || (prev.scale_x - m.scale_x).abs() > 1e-9
+            || (prev.scale_y - m.scale_y).abs() > 1e-9;
         if let Ok(mut g) = self.metrics.lock() {
             *g = m;
         }
-        let sc = (m.scale_h(), m.scale_y, m.popup_scale());
-        let mut cache = self.scaled.lock().unwrap();
-        let key_scale = (sc.0 * 10000.0).round() as i64;
-        let key_y = (sc.1 * 10000.0).round() as i64;
-        let _ = (key_scale, key_y);
-        cache.clear();
+        // 只有窗口位置/尺寸/缩放真正变化时才让模板缓存失效，避免每次轮询都重新缩放模板。
+        if geometry_changed {
+            if let Ok(mut cache) = self.scaled.lock() {
+                cache.clear();
+            }
+        }
         m
     }
 
@@ -355,8 +357,6 @@ impl Vision {
             offset_y: 0,
             width: w.max(1),
             height: h.max(1),
-            screen_w: w,
-            screen_h: h,
             scale_x: w as f64 / BASE_W,
             scale_y: h as f64 / BASE_H,
         }
@@ -401,7 +401,7 @@ impl Vision {
             }
             let bmp = CreateCompatibleBitmap(screen_dc, w, h);
             if bmp.0.is_null() {
-                DeleteDC(mem_dc);
+                let _ = DeleteDC(mem_dc);
                 ReleaseDC(HWND(std::ptr::null_mut()), screen_dc);
                 return None;
             }
@@ -531,10 +531,10 @@ impl Vision {
         self.center_anchored_pos((1175.0, 778.0))
     }
 
-    fn scaled_template(&self, name: &str, target_w: u32, target_h: u32) -> Option<ScaledTemplate> {
+    fn scaled_template(&self, name: &str, target_w: u32, target_h: u32) -> Option<Arc<ScaledTemplate>> {
         let key = format!("{name}:{target_w}x{target_h}");
-        if let Some(t) = self.scaled.lock().unwrap().get(&key).cloned() {
-            return Some(t);
+        if let Some(t) = self.scaled.lock().unwrap().get(&key) {
+            return Some(Arc::clone(t));
         }
         let raw = self.raw.get(name)?;
         let w = target_w.max(1);
@@ -560,8 +560,8 @@ impl Vision {
         }
         // For opaque templates, or templates where alpha doesn't indicate a meaningful mask, don't use mask.
         let use_mask = if any_transparent { Some(mask) } else { None };
-        let st = ScaledTemplate { gray, mask: use_mask };
-        self.scaled.lock().unwrap().insert(key, st.clone());
+        let st = Arc::new(ScaledTemplate { gray, mask: use_mask });
+        self.scaled.lock().unwrap().insert(key, Arc::clone(&st));
         Some(st)
     }
 
@@ -660,70 +660,16 @@ impl Vision {
         }
     }
 
-    pub fn score_template_at_region(
-        &self,
-        name: &str,
-        region_name: &str,
-        popup: bool,
-    ) -> Option<f64> {
-        let r = self.rect(region_name)?;
-        let raw = self.raw.get(name)?;
-        let img = self.capture_region_abs(r.x, r.y, r.w, r.h)?;
-        let gray = image::imageops::grayscale(&img);
-        let (hs, vs) = {
-            let m = self.metrics();
-            if popup {
-                (m.popup_scale(), m.popup_scale())
-            } else {
-                (m.scale_h(), m.scale_y)
-            }
-        };
-        let tw = (raw.rgba.width() as f64 * hs).round().max(1.0) as u32;
-        let th = (raw.rgba.height() as f64 * vs).round().max(1.0) as u32;
-        let tpl = self.scaled_template(name, tw, th)?;
-        let (score, _, _) = Self::match_score(&gray, &tpl);
-        Some(score)
-    }
-
     pub fn find_template_region(&self, name: &str, region_name: &str, threshold: f64) -> Option<(i32, i32)> {
         let r = self.rect(region_name)?;
         self.find_template_with_score(name, Some(r), false, threshold)
             .map(|(_, x, y)| (x, y))
     }
 
-    pub fn find_any_cast_icon(&self, region_name: &str, threshold: f64) -> Option<(i32, i32)> {
-        self.find_template_region("F1_grayscale", region_name, threshold)
-            .or_else(|| self.find_template_region("F2_grayscale", region_name, threshold))
-    }
-
     pub fn find_popup_exclamation(&self, threshold: f64) -> Option<(i32, i32)> {
         let r = self.rect("popup_exclamation")?;
         self.find_template_with_score("exclamation_grayscale", Some(r), true, threshold)
             .map(|(_, x, y)| (x, y))
-    }
-
-    pub fn find_jia_shi_popup(&self, threshold: f64) -> bool {
-        self.find_template_with_score(
-            "exclamation_grayscale",
-            self.rect("jiashi_popup"),
-            true,
-            threshold,
-        )
-        .is_some()
-    }
-
-    pub fn find_afk_popup(&self, threshold: f64) -> bool {
-        self.find_template_with_score(
-            "exclamation_grayscale",
-            self.rect("afk_popup"),
-            true,
-            threshold,
-        )
-        .is_some()
-    }
-
-    pub fn detect_any_popup(&self, threshold: f64) -> bool {
-        self.find_jia_shi_popup(threshold) || self.find_afk_popup(threshold)
     }
 
     pub fn get_bait_amount(&self) -> Option<i32> {
@@ -839,12 +785,6 @@ impl Vision {
             s.push_str(&k.digit.to_string());
         }
         s.parse::<i32>().ok()
-    }
-
-    pub fn get_bait_count_region_raw(&self) -> Option<GrayImage> {
-        let r = self.rect("bait_count")?;
-        let img = self.capture_region_abs(r.x, r.y, r.w, r.h)?;
-        Some(image::imageops::grayscale(&img))
     }
 
     pub fn get_tension_status(&self) -> (String, f64, f64) {
@@ -1020,8 +960,4 @@ pub fn chrono_like_timestamp() -> String {
     let mo = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = y + if mo <= 2 { 1 } else { 0 };
     format!("{y:04}{mo:02}{d:02}_{h:02}{m:02}{s:02}")
-}
-
-pub fn resource_path(root: &Path, name: &str) -> PathBuf {
-    root.join(name)
 }

@@ -79,18 +79,6 @@ impl AppCore {
         let _ = self.app.emit("catch-history", payload);
     }
 
-    pub fn set_fish_qualities(&self, fish_name: &str, qualities: &[String]) -> Option<CatchHistoryView> {
-        let payload = {
-            let mut history = self.catch_history.lock().unwrap();
-            if !history.set_selected_qualities(fish_name, qualities) {
-                return None;
-            }
-            Self::history_view(&history)
-        };
-        let _ = self.app.emit("catch-history", payload.clone());
-        Some(payload)
-    }
-
     pub fn set_fish_max_weight(&self, fish_name: &str, weight: f64) -> Option<CatchHistoryView> {
         let payload = {
             let mut history = self.catch_history.lock().unwrap();
@@ -370,13 +358,18 @@ impl AppCore {
     }
 
     pub fn start_background(self: &Arc<Self>) {
-        // popup service (always active, like the Python version)
+        // 弹窗处理服务：仅在自动化运行中检测，暂停时停止扫描以节省 CPU
         {
             let core = self.clone();
             std::thread::spawn(move || {
                 core.log("弹窗处理服务已启动。");
                 let mut minimized_logged = false;
                 while !core.exiting.load(Ordering::SeqCst) {
+                    if !core.is_active() {
+                        minimized_logged = false;
+                        std::thread::sleep(Duration::from_millis(150));
+                        continue;
+                    }
                     let m = core.vision.refresh_window();
                     if m.hwnd == 0 {
                         minimized_logged = false;
@@ -395,7 +388,7 @@ impl AppCore {
                         core.log("游戏窗口已恢复，继续检测弹窗。");
                         minimized_logged = false;
                     }
-                    if core.is_active() && crate::vision::game_window_has_focus(&m) == Some(false) {
+                    if crate::vision::game_window_has_focus(&m) == Some(false) {
                         core.pause(Some("游戏窗口已失去焦点"));
                         continue;
                     }

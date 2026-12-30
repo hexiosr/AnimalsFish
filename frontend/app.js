@@ -37,6 +37,7 @@ const state = {
   codexSortReverse: false,
   codexDayQualityHidden: new Set(),
   codexSearch: '',
+  codexSearchTimer: null,
   codexDate: '',
   calendarMonth: '',
   codexFilters: {
@@ -1966,7 +1967,11 @@ function bindStaticEvents() {
   $('updateBtn')?.addEventListener('click', onUpdateButtonClick);
   $('codexSearchInput')?.addEventListener('input', (e) => {
     state.codexSearch = e.target.value || '';
-    if (state.page === 'codex') renderCodex();
+    if (state.codexSearchTimer) clearTimeout(state.codexSearchTimer);
+    state.codexSearchTimer = setTimeout(() => {
+      state.codexSearchTimer = null;
+      if (state.page === 'codex') renderCodex();
+    }, 120);
   });
   $('codexDateBtn')?.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -2080,6 +2085,10 @@ function bindStaticEvents() {
       } else if (btn.dataset.codexAction === 'reset-codex') {
         if ($('codexSearchInput')) $('codexSearchInput').value = '';
         state.codexSearch = '';
+        if (state.codexSearchTimer) {
+          clearTimeout(state.codexSearchTimer);
+          state.codexSearchTimer = null;
+        }
         resetCodexFilters();
       }
       return;
@@ -2478,6 +2487,7 @@ async function init() {
     boot = await call('get_bootstrap');
   } catch (e) {
     toast(`初始化失败：${errMsg(e)}`, 'error', 4000);
+    setTimeout(() => call('show_main_window').catch(() => {}), 80);
     return;
   }
   state.dataDir = boot.data_dir || '';
@@ -2501,6 +2511,10 @@ async function init() {
   applyStatus(boot.status || '已停止', boot.paused);
   await setupListeners();
   renderUpdateIndicator();
+  // 主窗口先隐藏创建，等主题和首屏内容渲染完成后再显示，避免启动白闪。
+  setTimeout(() => {
+    call('show_main_window').catch((e) => console.error('show_main_window failed', e));
+  }, 80);
   ui.autoUpdateTimer = setTimeout(() => {
     ui.autoUpdateTimer = null;
     checkForUpdates(false);

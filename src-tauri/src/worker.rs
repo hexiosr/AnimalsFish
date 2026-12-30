@@ -144,10 +144,6 @@ impl Fisher {
         }
     }
 
-    fn hard_sleep(&self, secs: f64) {
-        std::thread::sleep(Duration::from_secs_f64(secs.max(0.0)));
-    }
-
     fn pause_with(&self, reason: &str) {
         self.core.pause(Some(reason));
     }
@@ -262,16 +258,6 @@ impl Fisher {
             None => false,
         };
         (dropped, confirmed)
-    }
-
-    fn is_confirmed_drop(initial: Option<i32>, observed: Option<i32>, confirmed: Option<i32>) -> bool {
-        let (Some(initial), Some(observed), Some(confirmed)) = (initial, observed, confirmed) else { return false };
-        if initial < 0 {
-            return false;
-        }
-        let d1 = initial - observed;
-        let d2 = initial - confirmed;
-        (1..=2).contains(&d1) && (1..=2).contains(&d2)
     }
 
     // ---------------- popup runtime ----------------

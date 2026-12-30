@@ -133,6 +133,10 @@
     } catch (e) {
       console.error('log window listen failed', e);
     }
+    // 窗口先隐藏创建，等主题和日志内容渲染完成后再显示，避免 WebView2 首帧白屏闪烁。
+    setTimeout(() => {
+      call('show_log_window').catch((e) => console.error('show_log_window failed', e));
+    }, 80);
   }
 
   init();

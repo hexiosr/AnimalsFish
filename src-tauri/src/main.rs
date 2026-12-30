@@ -90,7 +90,7 @@ fn ensure_single_instance() -> bool {
                 false
             } else {
                 // 互斥量句柄需随进程存活；进程退出时由系统自动释放。
-                std::mem::forget(handle);
+                let _ = handle;
                 true
             }
         }

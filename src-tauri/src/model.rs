@@ -6,8 +6,6 @@ use std::path::PathBuf;
 pub const SMART_NAME: &str = "智能钓鱼";
 pub const DEFAULT_DISPLAY_NAMES: [&str; 2] = ["智能钓鱼", "预设参数"];
 pub const DEFAULT_TEMPLATE_ORDER: [&str; 2] = ["智能钓鱼", "路亚轻竿"];
-pub const BASE_W: f64 = 2560.0;
-pub const BASE_H: f64 = 1440.0;
 
 pub fn data_dir() -> PathBuf {
     let base = std::env::var("APPDATA")
@@ -947,10 +945,6 @@ impl ConfigData {
 
     pub fn current(&self) -> Option<&Preset> {
         self.presets.get(&self.current_preset)
-    }
-
-    pub fn current_mut(&mut self) -> Option<&mut Preset> {
-        self.presets.get_mut(&self.current_preset)
     }
 
     pub fn sanitize(&mut self) {

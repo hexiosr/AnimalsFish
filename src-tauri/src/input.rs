@@ -367,6 +367,3 @@ pub fn start_gamepad(shared: Arc<GamepadShared>, emit: EmitFn) {
         }
     });
 }
-
-#[allow(dead_code)]
-pub fn unused_marker(_: &HashSet<u32>) {}

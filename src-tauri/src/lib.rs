@@ -71,17 +71,6 @@ fn get_catch_history(state: State<'_, Arc<AppCore>>) -> CatchHistoryView {
 }
 
 #[tauri::command]
-fn set_fish_qualities(
-    state: State<'_, Arc<AppCore>>,
-    fish_name: String,
-    qualities: Vec<String>,
-) -> Result<CatchHistoryView, String> {
-    state
-        .set_fish_qualities(&fish_name, &qualities)
-        .ok_or_else(|| "保存品质失败".to_string())
-}
-
-#[tauri::command]
 fn set_fish_max_weight(
     state: State<'_, Arc<AppCore>>,
     fish_name: String,
@@ -1070,16 +1059,6 @@ fn reset_hotkeys(state: State<'_, Arc<AppCore>>) -> Result<ConfigData, String> {
 }
 
 #[tauri::command]
-fn toggle_script(state: State<'_, Arc<AppCore>>) {
-    state.toggle_script();
-}
-
-#[tauri::command]
-fn take_debug_screenshot(state: State<'_, Arc<AppCore>>) {
-    state.take_debug_screenshot();
-}
-
-#[tauri::command]
 fn set_gamepad_capture(state: State<'_, Arc<AppCore>>, active: bool) -> bool {
     state.gamepad.capture.store(active, Ordering::SeqCst);
     state.gamepad_capture.store(active, Ordering::SeqCst);
@@ -1185,7 +1164,7 @@ async fn open_log_window(app: AppHandle) -> Result<(), String> {
         let _ = log_win.show();
         let _ = log_win.set_focus();
     } else {
-        let log_win = WebviewWindowBuilder::new(&app, "log", WebviewUrl::App("log.html".into()))
+        WebviewWindowBuilder::new(&app, "log", WebviewUrl::App("log.html".into()))
             .title("AnimalsFish 运行日志")
             .inner_size(620.0, 500.0)
             .min_inner_size(380.0, 280.0)
@@ -1193,11 +1172,11 @@ async fn open_log_window(app: AppHandle) -> Result<(), String> {
             .maximizable(false)
             .decorations(false)
             .transparent(false)
+            .visible(false)
             .shadow(true)
             .center()
             .build()
             .map_err(|e| format!("打开日志窗口失败：{e}"))?;
-        let _ = log_win.set_focus();
     }
     if let Some(main) = app.get_webview_window("main") {
         main.minimize().map_err(|e| e.to_string())?;
@@ -1214,6 +1193,20 @@ fn set_log_window_pinned(window: WebviewWindow, value: bool) -> Result<bool, Str
 #[tauri::command]
 fn close_log_window(window: WebviewWindow) -> Result<(), String> {
     window.close().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn show_log_window(window: WebviewWindow) -> Result<(), String> {
+    window.show().map_err(|e| e.to_string())?;
+    let _ = window.set_focus();
+    Ok(())
+}
+
+#[tauri::command]
+fn show_main_window(window: WebviewWindow) -> Result<(), String> {
+    window.show().map_err(|e| e.to_string())?;
+    let _ = window.set_focus();
+    Ok(())
 }
 
 pub fn run() {
@@ -1281,7 +1274,6 @@ pub fn run() {
             get_codex_fish_detail,
             toggle_fish_quality,
             toggle_all_fish_qualities,
-            set_fish_qualities,
             set_fish_max_weight,
             check_update,
             install_update,
@@ -1301,8 +1293,6 @@ pub fn run() {
             cancel_update_download,
             set_always_on_top,
             reset_hotkeys,
-            toggle_script,
-            take_debug_screenshot,
             set_gamepad_capture,
             clear_logs,
             export_logs_and_open,
@@ -1313,7 +1303,9 @@ pub fn run() {
             window_close,
             open_log_window,
             set_log_window_pinned,
-            close_log_window
+            close_log_window,
+            show_log_window,
+            show_main_window
         ])
         .run(tauri::generate_context!())
         .expect("error while running AnimalsFish");

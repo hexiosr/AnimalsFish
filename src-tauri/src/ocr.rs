@@ -7,7 +7,7 @@ use rapidocr_core::{
 };
 use regex::Regex;
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 #[derive(Clone, Debug)]
@@ -16,7 +16,6 @@ pub struct CatchData {
     pub canonical_name: String,
     pub weight: f64,
     pub quality: String,
-    pub is_new_record: bool,
 }
 
 pub struct OcrEngine {
@@ -197,10 +196,6 @@ impl OcrEngine {
         Ok(())
     }
 
-    pub fn resource_root(&self) -> &Path {
-        &self.resource_root
-    }
-
     pub fn resolve_fish_name(&self, raw: &str) -> String {
         let n = raw.trim();
         if let Some(v) = self.variant_map.get(n) {
@@ -255,7 +250,7 @@ impl OcrEngine {
 
     pub fn parse_catch_text(&self, raw_text: &str, log: &dyn Fn(String)) -> Option<CatchData> {
         let mut full_text = raw_text.to_string();
-        let mut is_new_record = ["新纪录", "新记录", "新紀錄"].iter().any(|p| full_text.contains(p));
+        let is_new_record = ["新纪录", "新记录", "新紀錄"].iter().any(|p| full_text.contains(p));
         if is_new_record {
             log("检测到新纪录！".into());
         }
@@ -272,7 +267,6 @@ impl OcrEngine {
             .collect();
         for kw in ["新纪录", "新记录", "新紀錄", "首次捕获", "首次捕獲", "首次"] {
             if cleaned.contains(kw) {
-                is_new_record = true;
                 cleaned = cleaned.replace(kw, "");
             }
         }
@@ -330,7 +324,6 @@ impl OcrEngine {
             name: fish_name,
             weight,
             quality,
-            is_new_record,
         })
     }
 
