@@ -383,6 +383,10 @@ impl AppCore {
                         core.log("游戏窗口已恢复，继续检测弹窗。");
                         minimized_logged = false;
                     }
+                    if core.is_active() && crate::vision::cursor_in_game_window(&m) == Some(false) {
+                        core.pause(Some("鼠标已移出游戏窗口"));
+                        continue;
+                    }
                     if core.vision.find_popup_exclamation(0.7).is_some() {
                         core.log("检测到弹窗（加时/AFK），正在处理...");
                         let enable_jiashi = core.config.lock().unwrap().global_settings.enable_jiashi;
