@@ -10,10 +10,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     mouse_event, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, SetCursorPos,
-    SetForegroundWindow, SetWindowsHookExW, ShowWindow, TranslateMessage, MSG, SW_RESTORE,
-    WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_XBUTTONDOWN,
-    KBDLLHOOKSTRUCT, MSLLHOOKSTRUCT,
+    CallNextHookEx, DispatchMessageW, GetMessageW, SetCursorPos, SetWindowsHookExW,
+    TranslateMessage, MSG, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN,
+    WM_SYSKEYUP, WM_XBUTTONDOWN, KBDLLHOOKSTRUCT, MSLLHOOKSTRUCT,
 };
 
 #[derive(Clone, Debug, Default)]
@@ -244,21 +243,7 @@ pub fn start_hooks(cfg: CfgFn, emit: EmitFn) {
     });
 }
 
-fn ensure_game_focus() {
-    let hwnd = crate::vision::find_game_window();
-    if hwnd.0.is_null() {
-        return;
-    }
-    unsafe {
-        if GetForegroundWindow() != hwnd {
-            let _ = ShowWindow(hwnd, SW_RESTORE);
-            let _ = SetForegroundWindow(hwnd);
-        }
-    }
-}
-
 pub fn mouse_down_left() {
-    ensure_game_focus();
     unsafe {
         mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
     }
@@ -271,7 +256,6 @@ pub fn mouse_up_left() {
 }
 
 pub fn click_at(x: i32, y: i32) {
-    ensure_game_focus();
     unsafe {
         let _ = SetCursorPos(x, y);
         std::thread::sleep(Duration::from_millis(rand::random::<u64>() % 70 + 50));
