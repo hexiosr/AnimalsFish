@@ -374,7 +374,7 @@ impl AppCore {
             InputEvent::Toggle => self.toggle_script(),
             InputEvent::MoveInput => {
                 if self.is_active() {
-                    self.pause(Some("检测到角色移动"));
+                    self.pause(Some("可能检测到角色移动"));
                 }
             }
             InputEvent::Debug => self.take_debug_screenshot(),
