@@ -52,6 +52,10 @@ pub fn run_worker_loop(core: Arc<AppCore>) {
             .global_settings
             .enable_gamepad;
         while f.core.is_active() {
+            if f.core.vision.refresh_window().hwnd == 0 {
+                f.core.pause(Some("未找到游戏窗口"));
+                break;
+            }
             match f.state {
                 State::FindingPrompt => {
                     if f.cast_rod() {
@@ -461,6 +465,10 @@ impl Fisher {
         let mut start = start;
         while start.elapsed().as_secs_f64() < timeout {
             if !self.core.is_active() {
+                return false;
+            }
+            if crate::vision::find_game_window().0.is_null() {
+                self.pause_with("未找到游戏窗口");
                 return false;
             }
             if self.handle_runtime_popup("抛竿阶段", 0.8) {

@@ -21,6 +21,7 @@ pub struct HotkeyConfig {
     pub hotkey: String,
     pub debug_hotkey: String,
     pub enable_debug: bool,
+    pub enable_keyboard: bool,
     pub preset_modifier: String,
 }
 
@@ -120,6 +121,9 @@ fn vk_to_name(vk: u32) -> Option<String> {
 }
 
 fn check_hotkey(cfg: &HotkeyConfig, mods: u32, key: &str, emit: &EmitFn) -> bool {
+    if !cfg.enable_keyboard {
+        return false;
+    }
     let (m_main, k_main) = parse_hotkey(&cfg.hotkey);
     if k_main == key && (mods & 7) == m_main {
         emit(InputEvent::Toggle);

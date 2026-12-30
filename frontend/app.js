@@ -397,13 +397,18 @@ function renderGlobal() {
   const mapping = g.gamepad_mappings?.toggle || { button: 'LS', mode: 'press', hold_ms: 500 };
   const jitter = Number(g.jitter_range || 0);
   const pct = Math.round((jitter / 30) * 100);
+  const keyboardOn = g.enable_keyboard !== false;
 
   grid.innerHTML = [
     makeItemHtml(
       ICONS.keyboard,
       '启动/暂停键盘快捷键',
       '设置启动/暂停脚本的键盘快捷键',
-      `<button class="key-pill" id="keyboardHotkeyBtn" data-tip="点击后按下新的键盘快捷键（支持鼠标侧键）">${escapeHtml(g.hotkey)}</button>`
+      `<div class="control-row">
+        <button class="key-pill keyboard-toggle ${keyboardOn ? '' : 'disabled'}" id="keyboardHotkeyBtn" data-tip="${keyboardOn ? '点击后按下新的键盘快捷键（支持鼠标侧键）' : '请先开启右侧开关'}">${escapeHtml(g.hotkey)}</button>
+        ${switchHtml('keyboardSwitch', keyboardOn)}
+      </div>`,
+      keyboardOn ? '' : 'item-off'
     ),
     makeItemHtml(
       ICONS.gamepad,
@@ -429,7 +434,21 @@ function renderGlobal() {
     makeItemHtml(ICONS.reset, '恢复默认热键', '将所有快捷键恢复为默认值', `<button class="btn restore-hotkey-btn" id="resetHotkeysBtn">恢复</button>`),
   ].join('');
 
-  $('keyboardHotkeyBtn').addEventListener('click', () => beginKeyCapture('hotkey'));
+  $('keyboardHotkeyBtn').addEventListener('click', () => {
+    if (state.config.global_settings.enable_keyboard === false) {
+      toast('请先开启右侧的键盘快捷键开关', 'success', 1800);
+      return;
+    }
+    beginKeyCapture('hotkey');
+  });
+  $('keyboardSwitch').dataset.tip = keyboardOn
+    ? '已开启：键盘快捷键可用'
+    : '已关闭：键盘快捷键不触发';
+  $('keyboardSwitch').addEventListener('click', () => {
+    const next = state.config.global_settings.enable_keyboard === false;
+    if (!next && ui.captureTarget === 'hotkey') endCaptureUi();
+    saveGlobal({ enable_keyboard: next });
+  });
   $('gamepadSwitch').addEventListener('click', () => saveGlobal({ enable_gamepad: !g.enable_gamepad }));
   $('gamepadHotkeyBtn').addEventListener('click', () => {
     if (!state.config.global_settings.enable_gamepad) {
@@ -804,6 +823,7 @@ async function onGamepadCaptureEvent(payload) {
 function statusDisplay(status, paused) {
   const s = String(status || '');
   if (s === '运行中') return { label: '运行中', cls: 'status-running', paused: false };
+  if (s === '未找到游戏窗口') return { label: s, cls: 'status-paused', paused: true };
   if (s.includes('暂停')) return { label: '已暂停', cls: 'status-paused', paused: true };
   if (s.includes('停止')) return { label: '已停止', cls: 'status-stopped', paused: true };
   return {

@@ -194,6 +194,7 @@ impl AppCore {
             hotkey: cfg.global_settings.hotkey.clone(),
             debug_hotkey: cfg.global_settings.debug_hotkey.clone(),
             enable_debug: cfg.global_settings.enable_debug_hotkey,
+            enable_keyboard: cfg.global_settings.enable_keyboard,
             preset_modifier: cfg.global_settings.preset_hotkey_modifier.clone(),
         }
     }
@@ -245,6 +246,12 @@ impl AppCore {
             return;
         }
         if self.paused.load(Ordering::SeqCst) {
+            // 启动前先检查游戏窗口，找不到就不进入运行状态、不触发后续检测。
+            if self.vision.refresh_window().hwnd == 0 {
+                self.set_status("未找到游戏窗口");
+                self.log("未找到游戏窗口，请先打开游戏窗口后再启动。");
+                return;
+            }
             self.paused.store(false, Ordering::SeqCst);
             self.set_status("运行中");
             if self.first_start.swap(false, Ordering::SeqCst) {
@@ -371,6 +378,11 @@ impl AppCore {
                 let mut minimized_logged = false;
                 while !core.exiting.load(Ordering::SeqCst) {
                     let m = core.vision.refresh_window();
+                    if m.hwnd == 0 {
+                        minimized_logged = false;
+                        std::thread::sleep(Duration::from_millis(1000));
+                        continue;
+                    }
                     if m.width <= 0 || m.height <= 0 {
                         if !minimized_logged {
                             core.log("检测到游戏窗口最小化，已暂停检测，等待窗口恢复...");

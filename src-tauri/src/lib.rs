@@ -1179,7 +1179,7 @@ fn window_close(state: State<'_, Arc<AppCore>>, window: WebviewWindow) -> Result
 }
 
 #[tauri::command]
-fn open_log_window(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+async fn open_log_window(app: AppHandle) -> Result<(), String> {
     if let Some(log_win) = app.get_webview_window("log") {
         let _ = log_win.unminimize();
         let _ = log_win.show();
@@ -1199,7 +1199,10 @@ fn open_log_window(app: AppHandle, window: WebviewWindow) -> Result<(), String> 
             .map_err(|e| format!("打开日志窗口失败：{e}"))?;
         let _ = log_win.set_focus();
     }
-    window.minimize().map_err(|e| e.to_string())
+    if let Some(main) = app.get_webview_window("main") {
+        main.minimize().map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -1232,7 +1235,7 @@ pub fn run() {
             if m.hwnd != 0 {
                 core.log(format!("游戏窗口: {}x{}", m.width, m.height));
             } else {
-                core.log("⚠️ 未找到游戏窗口，使用全屏模式");
+                core.log("未找到游戏窗口，请先打开游戏窗口再启动自动化。");
             }
             // apply saved always-on-top and start hooks / background threads
             if let Some(win) = app.get_webview_window("main") {

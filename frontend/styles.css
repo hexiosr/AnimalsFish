@@ -728,6 +728,13 @@ html[data-theme="dark"] .item.item-off:hover {
 .gamepad-toggle {
   width: 106px;
 }
+.keyboard-toggle {
+  min-width: 106px;
+}
+.key-pill.keyboard-toggle.disabled {
+  pointer-events: auto;
+  cursor: not-allowed;
+}
 .jitter-range {
   -webkit-appearance: none;
   appearance: none;
