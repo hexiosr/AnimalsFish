@@ -539,10 +539,10 @@ impl Fisher {
         }
         if self
             .cast_prompt_missing_started
-            .map(|t| t.elapsed().as_secs_f64() >= 60.0)
+            .map(|t| t.elapsed().as_secs_f64() >= 20.0)
             .unwrap_or(false)
         {
-            self.core.log("连续 60 秒未找到抛竿提示，已自动暂停。请检查是否在钓鱼点、游戏窗口是否正常。");
+            self.core.log("连续 2 轮未找到抛竿提示，已自动暂停。请检查是否在钓鱼点、游戏窗口是否正常。");
             self.pause_with("未找到抛竿提示");
             return false;
         }
