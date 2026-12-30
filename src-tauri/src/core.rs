@@ -372,6 +372,11 @@ impl AppCore {
     pub fn handle_input_event(self: &Arc<Self>, ev: InputEvent) {
         match ev {
             InputEvent::Toggle => self.toggle_script(),
+            InputEvent::MoveInput => {
+                if self.is_active() {
+                    self.pause(Some("检测到角色移动"));
+                }
+            }
             InputEvent::Debug => self.take_debug_screenshot(),
             InputEvent::Preset(idx) => {
                 self.switch_preset_by_index(idx, "快捷键");

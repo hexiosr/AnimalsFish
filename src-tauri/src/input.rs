@@ -27,6 +27,7 @@ pub struct HotkeyConfig {
 #[derive(Clone, Debug)]
 pub enum InputEvent {
     Toggle,
+    MoveInput,
     Debug,
     Preset(usize),
     GamepadCapture { button: String, pressed: bool, held_ms: u32 },
@@ -174,9 +175,12 @@ unsafe extern "system" fn keyboard_hook(ncode: i32, wparam: WPARAM, lparam: LPAR
                     if guard.insert(vk) {
                         drop(guard);
                         let mods = MODS.load(Ordering::SeqCst);
-                        if let Some(name) = vk_to_name(vk) {
-                            let cfg = (ctx.cfg)();
-                            let _ = check_hotkey(&cfg, mods, &name, &ctx.emit);
+                        let cfg = (ctx.cfg)();
+                        let handled = vk_to_name(vk)
+                            .map(|name| check_hotkey(&cfg, mods, &name, &ctx.emit))
+                            .unwrap_or(false);
+                        if !handled && matches!(vk, 0x57 | 0x41 | 0x53 | 0x44) {
+                            (ctx.emit)(InputEvent::MoveInput);
                         }
                     }
                 }
@@ -310,10 +314,29 @@ pub fn start_gamepad(shared: Arc<GamepadShared>, emit: EmitFn) {
             Err(_) => return,
         };
         let mut held: Option<String> = None;
+        let mut left_x = 0.0f32;
+        let mut left_y = 0.0f32;
+        let mut left_stick_moving = false;
         loop {
             while let Some(ev) = gilrs.next_event() {
                 use gilrs::EventType::*;
                 match ev.event {
+                    AxisChanged(gilrs::Axis::LeftStickX, value, _) => {
+                        left_x = value;
+                        let moving = left_x * left_x + left_y * left_y > 0.35 * 0.35;
+                        if moving && !left_stick_moving {
+                            emit(InputEvent::MoveInput);
+                        }
+                        left_stick_moving = moving;
+                    }
+                    AxisChanged(gilrs::Axis::LeftStickY, value, _) => {
+                        left_y = value;
+                        let moving = left_x * left_x + left_y * left_y > 0.35 * 0.35;
+                        if moving && !left_stick_moving {
+                            emit(InputEvent::MoveInput);
+                        }
+                        left_stick_moving = moving;
+                    }
                     ButtonPressed(btn, _) => {
                         let Some(name) = map_button(btn) else { continue };
                         let capturing = shared.capture.load(Ordering::SeqCst);
