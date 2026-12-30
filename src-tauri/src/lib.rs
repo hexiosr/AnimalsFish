@@ -371,6 +371,98 @@ fn fetch_api_release() -> Result<serde_json::Value, String> {
         .map_err(|e| format!("解析 API 返回失败：{e}"))
 }
 
+fn decode_html_entities(input: &str) -> String {
+    input
+        .replace("&nbsp;", " ")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
+}
+
+fn html_to_note_text(raw: &str) -> String {
+    let decoded = decode_html_entities(raw);
+    let with_breaks = decoded
+        .replace("<br>", "\n")
+        .replace("<br/>", "\n")
+        .replace("<br />", "\n")
+        .replace("</li>", "\n")
+        .replace("</h2>", "\n")
+        .replace("</h3>", "\n")
+        .replace("</p>", "\n");
+    let stripped = regex::Regex::new(r"(?i)<[^>]+>")
+        .map(|re| re.replace_all(&with_breaks, "").to_string())
+        .unwrap_or(with_breaks);
+    let mut lines = Vec::new();
+    for line in stripped.lines() {
+        let cleaned = line
+            .trim()
+            .trim_start_matches('#')
+            .trim()
+            .trim_start_matches(|c: char| c == '-' || c == '*' || c == '•')
+            .trim();
+        if cleaned.is_empty() || cleaned == "更新内容" || cleaned == "更新日志" {
+            continue;
+        }
+        lines.push(cleaned.to_string());
+    }
+    lines.join("\n")
+}
+
+fn fetch_atom_release_notes(version: &str) -> Result<String, String> {
+    let url = "https://github.com/hexiosr/AnimalsFish/releases.atom";
+    let mut cmd = Command::new("curl.exe");
+    cmd.args([
+        "-sS",
+        "-L",
+        "--max-time",
+        "12",
+        "-H",
+        "User-Agent: AnimalsFish",
+        url,
+    ]);
+    if let Some(proxy) = system_proxy() {
+        cmd.arg("-x").arg(proxy);
+    }
+    #[cfg(windows)]
+    {
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let output = cmd.output().map_err(|e| format!("无法启动 Release 订阅请求：{e}"))?;
+    if !output.status.success() {
+        let err = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if err.is_empty() { "Release 订阅请求失败".into() } else { err });
+    }
+    let feed = String::from_utf8_lossy(&output.stdout);
+    let version = version.trim().trim_start_matches(|c: char| c == 'v' || c == 'V');
+    let marker = format!("/releases/tag/v{version}");
+    let entries: Vec<&str> = feed.split("<entry>").skip(1).collect();
+    let entry = entries
+        .iter()
+        .copied()
+        .find(|entry| entry.contains(&marker))
+        .or_else(|| entries.first().copied())
+        .ok_or_else(|| "Release 订阅中没有条目".to_string())?;
+    let content_start = entry
+        .find("<content")
+        .ok_or_else(|| "Release 订阅缺少更新说明".to_string())?;
+    let content_after_tag = &entry[content_start..];
+    let open_end = content_after_tag
+        .find('>')
+        .ok_or_else(|| "Release 订阅更新说明格式异常".to_string())?;
+    let content_body = &content_after_tag[open_end + 1..];
+    let content_end = content_body
+        .find("</content>")
+        .ok_or_else(|| "Release 订阅更新说明不完整".to_string())?;
+    let notes = html_to_note_text(&content_body[..content_end]);
+    if notes.trim().is_empty() {
+        return Err("Release 订阅更新说明为空".into());
+    }
+    Ok(notes)
+}
+
 #[tauri::command(async)]
 fn check_update() -> Result<UpdateInfo, String> {
     // 两种方式同时检查：优先解析 releases/latest 的跳转地址（不受 API 匿名限流影响），
@@ -457,6 +549,14 @@ fn check_update() -> Result<UpdateInfo, String> {
                 }
             }
         }
+    }
+    if notes.is_empty() {
+        if let Ok(atom_notes) = fetch_atom_release_notes(&latest_version) {
+            notes = atom_notes;
+        }
+    }
+    if notes.chars().count() > 1200 {
+        notes = notes.chars().take(1200).collect();
     }
     Ok(UpdateInfo {
         current_version,
