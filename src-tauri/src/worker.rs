@@ -1022,8 +1022,8 @@ impl Fisher {
                         } else {
                             format!("{}", data.weight)
                         };
-                        core.log(format!("钓到鱼: {name}, 重量: {weight}kg, 品质: {}", data.quality));
-                        core.record_catch(&name, Some(&data.quality), data.weight);
+                        let caught_at = core.log_with_time(format!("钓到鱼: {name}, 重量: {weight}kg, 品质: {}", data.quality));
+                        core.record_catch(&name, Some(&data.quality), data.weight, &caught_at);
                     }
                 },
                 None => core.log("后台渔获识别失败。"),

@@ -35,6 +35,7 @@ const state = {
   codexFilterOptionsCache: null,
   codexSort: 'default',
   codexSortReverse: false,
+  codexDayQualityFilter: new Set(),
   codexSearch: '',
   codexDate: '',
   calendarMonth: '',
@@ -998,7 +999,7 @@ function applyCatchHistory(history) {
   }
 }
 
-function sortCodexEntries(entries) {
+function sortCodexEntries(entries, isDayView = false) {
   const arr = [...entries];
   const byName = (a, b) => a.fish.name.localeCompare(b.fish.name, 'zh-CN');
   const byQuality = (a, b) => {
@@ -1006,6 +1007,24 @@ function sortCodexEntries(entries) {
     const qb = b.quality ? QUALITY_NAMES.indexOf(b.quality) : -1;
     return qa - qb;
   };
+  if (isDayView) {
+    // 单日视图默认按实际钓上鱼的时间先后排列；没有时间记录的旧数据排最后。
+    const indexed = arr.map((entry, idx) => ({ entry, idx }));
+    indexed.sort((A, B) => {
+      const a = A.entry;
+      const b = B.entry;
+      const ta = (a.caught_at || '').trim();
+      const tb = (b.caught_at || '').trim();
+      if (ta && tb) {
+        const cmp = ta.localeCompare(tb);
+        return cmp || A.idx - B.idx;
+      }
+      if (ta) return -1;
+      if (tb) return 1;
+      return byName(a, b) || byQuality(a, b) || A.idx - B.idx;
+    });
+    return indexed.map((item) => item.entry);
+  }
   const sort = state.codexSort || 'default';
   if (sort === 'collection') {
     // 默认收集度高的在前；反序后收集度低的在前。
@@ -1131,29 +1150,33 @@ async function renderCodex() {
   const daySummary = $('codexDaySummary');
   if (daySummary) {
     if (isDayView) {
+      const active = state.codexDayQualityFilter || new Set();
       let summaryLeft = '';
       if (view.day_summary && view.day_entry_count > 0) {
         const chips = QUALITY_NAMES.map((q, i) => {
           const item = (view.day_summary.qualities || []).find((x) => x.quality === q);
           const n = item ? Number(item.count) || 0 : 0;
-          return n > 0
-            ? `<span class="day-quality-chip q${i}"><i></i>${q}</span>`
-            : '';
+          if (n <= 0) return '';
+          const on = active.has(q);
+          return `<button type="button" class="day-quality-chip q${i}${on ? ' active' : ''}" data-day-quality="${q}" aria-pressed="${on}" title="${on ? `取消${q}筛选` : `只看${q}`}"><i></i>${q}<b>${n}</b></button>`;
         }).join('');
-        const unknown = view.day_summary.unknown_count > 0
-          ? `<span class="day-quality-chip unknown"><i></i>未记录品质</span>`
+        const unknownN = Number(view.day_summary.unknown_count) || 0;
+        const unknownOn = active.has('__unknown');
+        const unknown = unknownN > 0
+          ? `<button type="button" class="day-quality-chip unknown${unknownOn ? ' active' : ''}" data-day-quality="__unknown" aria-pressed="${unknownOn}" title="${unknownOn ? '取消未记录品质筛选' : '只看未记录品质'}"><i></i>未记录品质<b>${unknownN}</b></button>`
           : '';
         summaryLeft = `<span class="day-summary-label">当日品质</span>${chips}${unknown}`;
       } else {
         summaryLeft = `<span class="day-summary-label">当日品质</span><span class="day-summary-empty">当日暂无钓获记录</span>`;
       }
-      daySummary.innerHTML = summaryLeft;
+      daySummary.innerHTML = `<div class="day-summary-left">${summaryLeft}</div>`;
       daySummary.classList.remove('hidden');
     } else {
       daySummary.innerHTML = '';
       daySummary.classList.add('hidden');
     }
   }
+  $('codexSort')?.classList.toggle('hidden', isDayView);
   const todayKey = view.today || getTodayKey();
   const isTodayView = isDayView && state.codexDate === todayKey;
   const dateBtn = $('codexDateBtn');
@@ -1180,7 +1203,14 @@ async function renderCodex() {
     reverseBtn.classList.toggle('active', state.codexSort !== 'default' && !!state.codexSortReverse);
   }
 
-  const filtered = sortCodexEntries(view.entries || []);
+  let entries = view.entries || [];
+  if (isDayView && state.codexDayQualityFilter?.size) {
+    entries = entries.filter((e) => {
+      const q = e.quality || '';
+      return q ? state.codexDayQualityFilter.has(q) : state.codexDayQualityFilter.has('__unknown');
+    });
+  }
+  const filtered = sortCodexEntries(entries, isDayView);
   if (!filtered.length) {
     if (isDayView && !view.has_day_records) {
       body.innerHTML = `<div class="codex-empty">
@@ -1518,6 +1548,7 @@ async function renderFilterPopover() {
 }
 function resetCodexFilters() {
   for (const set of Object.values(state.codexFilters || {})) set.clear();
+  state.codexDayQualityFilter?.clear();
   updateFilterBadge();
   if (!$('filterPopover')?.classList.contains('hidden')) renderFilterPopover();
   if (state.page === 'codex') renderCodex();
@@ -1621,6 +1652,7 @@ function setFilterOpen(open) {
 }
 function setCodexDate(dateKey) {
   state.codexDate = dateKey || '';
+  state.codexDayQualityFilter?.clear();
   if (state.codexDate) {
     state.calendarMonth = state.codexDate.slice(0, 7);
     const [y, m, d] = state.codexDate.split('-');
@@ -1644,6 +1676,7 @@ async function switchPage(page, refresh = true) {
   if (target === 'codex') {
     const defaultView = codexDefaultView();
     state.codexDate = defaultView === 'today' ? getTodayKey() : '';
+    state.codexDayQualityFilter?.clear();
     if (state.codexDate) state.calendarMonth = state.codexDate.slice(0, 7);
     renderCodex();
     if (refresh) {
@@ -1877,6 +1910,16 @@ function bindStaticEvents() {
     if (state.codexSort === 'default') return;
     state.codexSortReverse = !state.codexSortReverse;
     $('codexSortReverseBtn')?.classList.toggle('active', state.codexSortReverse);
+    if (state.page === 'codex') renderCodex();
+  });
+  $('codexDaySummary')?.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-day-quality]');
+    if (!chip) return;
+    const q = chip.dataset.dayQuality || '';
+    if (!q) return;
+    if (!state.codexDayQualityFilter) state.codexDayQualityFilter = new Set();
+    if (state.codexDayQualityFilter.has(q)) state.codexDayQualityFilter.delete(q);
+    else state.codexDayQualityFilter.add(q);
     if (state.page === 'codex') renderCodex();
   });
   $('codexAllFishBtn')?.addEventListener('click', () => setCodexDate(''));

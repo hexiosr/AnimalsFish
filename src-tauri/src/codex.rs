@@ -56,6 +56,9 @@ pub struct CodexEntryView {
     /// 按日期查看时，该条目对应的鱼获品质（没有品质记录时为空）
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quality: Option<String>,
+    /// 当天第一次钓到该鱼（该品质）的时间，用于单日视图按实际钓获时间排序
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub caught_at: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -239,6 +242,7 @@ fn ensure_day_entry<'a>(
                 quality_counts: BTreeMap::new(),
                 max_weight: 0.0,
                 quality: quality.map(|q| q.to_string()),
+                caught_at: None,
             },
         );
     }
@@ -298,6 +302,29 @@ fn day_entries(
     let mut names: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     names.extend(totals.keys().cloned());
     names.extend(qcounts.keys().cloned());
+    // 记录每条鱼（每个品质）当天第一次被钓上的时间与事件序号，按实际钓获顺序排序。
+    let mut first_catch: HashMap<(String, Option<String>), (String, usize)> = HashMap::new();
+    for (idx, event) in day.catches.iter().enumerate() {
+        let time = event.time.trim();
+        if time.is_empty() {
+            continue;
+        }
+        let name = index.resolve(&event.fish);
+        let quality = event
+            .quality
+            .as_deref()
+            .and_then(normalize_quality)
+            .map(|q| q.to_string());
+        let key = (name, quality);
+        let candidate = (time.to_string(), idx);
+        if first_catch
+            .get(&key)
+            .map(|current| &candidate < current)
+            .unwrap_or(true)
+        {
+            first_catch.insert(key, candidate);
+        }
+    }
     let mut order: Vec<(String, Option<String>)> = Vec::new();
     let mut map: HashMap<(String, Option<String>), CodexEntryView> = HashMap::new();
 
@@ -333,8 +360,17 @@ fn day_entries(
             }
         }
     }
-    // 确保每条条目属性完整（品质集合、品质映射），并按品质顺序稳定排列
+    // 有实际钓获时间的按时间先后排；旧数据没有时间记录的按鱼名、品质稳定排列。
     order.sort_by(|a, b| {
+        let time_order = match (first_catch.get(a), first_catch.get(b)) {
+            (Some(ca), Some(cb)) => ca.cmp(cb),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        };
+        if time_order != std::cmp::Ordering::Equal {
+            return time_order;
+        }
         a.0.cmp(&b.0).then_with(|| {
             let qa = a
                 .1
@@ -351,7 +387,13 @@ fn day_entries(
     });
     order
         .into_iter()
-        .filter_map(|key| map.remove(&key))
+        .filter_map(|key| {
+            let caught_at = first_catch.get(&key).map(|(time, _)| time.clone());
+            map.remove(&key).map(|mut entry| {
+                entry.caught_at = caught_at;
+                entry
+            })
+        })
         .map(|mut entry| {
             entry.qualities = entry.quality_counts.keys().cloned().collect();
             entry.qualities.sort_by_key(|q| {
@@ -396,6 +438,7 @@ fn all_entries(
             quality_counts: BTreeMap::new(),
             max_weight,
             quality: None,
+            caught_at: None,
         });
     }
     (entries, collected_species, quality_count)

@@ -91,6 +91,33 @@ pub fn local_datetime_string() -> String {
     format!("{y:04}-{m:02}-{d:02} {h:02}:{mi:02}:{s:02}")
 }
 
+pub fn local_time_string() -> String {
+    let full = local_datetime_string();
+    full.get(11..).unwrap_or("").to_string()
+}
+
+fn split_datetime_string(value: &str) -> Option<(String, String)> {
+    let (date, time) = value.trim().split_once(' ')?;
+    if date.len() >= 4 && time.contains(':') {
+        Some((date.to_string(), time.to_string()))
+    } else {
+        None
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+pub struct CatchEvent {
+    /// 钓上这条鱼时的本地时间（HH:MM:SS）
+    #[serde(default)]
+    pub time: String,
+    #[serde(default)]
+    pub fish: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quality: Option<String>,
+    #[serde(default)]
+    pub weight: f64,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct CatchDay {
     #[serde(default)]
@@ -103,6 +130,9 @@ pub struct CatchDay {
     /// 当天每条鱼按品质区分的最大重量（kg）：鱼名 -> 品质 -> 重量
     #[serde(default)]
     pub quality_max_weights: BTreeMap<String, BTreeMap<String, f64>>,
+    /// 当天每次钓获的时间顺序记录（旧数据可能为空）
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub catches: Vec<CatchEvent>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
@@ -193,6 +223,26 @@ impl CatchHistory {
 
     pub fn normalized(mut self) -> Self {
         for day in self.days.values_mut() {
+            for event in &mut day.catches {
+                let fish = event.fish.trim().to_string();
+                event.fish = fish;
+                if event.fish.is_empty() {
+                    continue;
+                }
+                event.time = event.time.trim().to_string();
+                let quality = event
+                    .quality
+                    .as_deref()
+                    .and_then(normalize_quality)
+                    .map(|q| q.to_string());
+                event.quality = quality;
+                if event.weight.is_finite() && event.weight > 0.0 {
+                    event.weight = (event.weight * 100.0).round() / 100.0;
+                } else {
+                    event.weight = 0.0;
+                }
+            }
+            day.catches.retain(|event| !event.fish.is_empty());
             for qmap in day.qualities.values_mut() {
                 *qmap = qmap
                     .iter()
@@ -434,13 +484,30 @@ impl CatchHistory {
         }
     }
 
-    pub fn record(&mut self, fish_name: &str, quality: Option<&str>, weight: f64) -> bool {
+    pub fn record(
+        &mut self,
+        fish_name: &str,
+        quality: Option<&str>,
+        weight: f64,
+        caught_at: Option<&str>,
+    ) -> bool {
         let name = fish_name.trim();
         if name.is_empty() {
             return false;
         }
-        let today = local_date_key();
+        let fallback = local_datetime_string();
+        let stamp = caught_at
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&fallback);
+        let (today, catch_time) =
+            split_datetime_string(stamp).unwrap_or_else(|| (local_date_key(), local_time_string()));
         let normalized_quality = quality.and_then(normalize_quality);
+        let rounded_weight = if weight.is_finite() && weight > 0.0 {
+            (weight * 100.0).round() / 100.0
+        } else {
+            0.0
+        };
         {
             let day = self.days.entry(today.clone()).or_default();
             *day.counts.entry(name.to_string()).or_insert(0) += 1;
@@ -451,9 +518,15 @@ impl CatchHistory {
                     .entry(q.to_string())
                     .or_insert(0) += 1;
             }
+            day.catches.push(CatchEvent {
+                time: catch_time,
+                fish: name.to_string(),
+                quality: normalized_quality.map(|q| q.to_string()),
+                weight: rounded_weight,
+            });
         }
         if weight.is_finite() && weight > 0.0 {
-            let rounded = (weight * 100.0).round() / 100.0;
+            let rounded = rounded_weight;
             {
                 let day = self.days.entry(today).or_default();
                 let day_entry = day.max_weights.entry(name.to_string()).or_insert(0.0);

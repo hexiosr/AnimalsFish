@@ -68,10 +68,10 @@ impl AppCore {
         }
     }
 
-    pub fn record_catch(&self, fish_name: &str, quality: Option<&str>, weight: f64) {
+    pub fn record_catch(&self, fish_name: &str, quality: Option<&str>, weight: f64, caught_at: &str) {
         let payload = {
             let mut history = self.catch_history.lock().unwrap();
-            if !history.record(fish_name, quality, weight) {
+            if !history.record(fish_name, quality, weight, Some(caught_at)) {
                 return;
             }
             Self::history_view(&history)
@@ -155,7 +155,12 @@ impl AppCore {
     }
 
     pub fn log(&self, msg: impl Into<String>) {
-        let m = format!("[{}] {}", crate::model::local_datetime_string(), msg.into());
+        self.log_with_time(msg);
+    }
+
+    pub fn log_with_time(&self, msg: impl Into<String>) -> String {
+        let stamp = crate::model::local_datetime_string();
+        let m = format!("[{stamp}] {}", msg.into());
         if let Ok(mut logs) = self.logs.lock() {
             logs.push(m.clone());
             let len = logs.len();
@@ -164,6 +169,7 @@ impl AppCore {
             }
         }
         let _ = self.app.emit("log", json!({ "message": m }));
+        stamp
     }
 
     pub fn set_status(&self, status: &str) {
