@@ -15,6 +15,7 @@ pub struct AppCore {
     pub ocr: Arc<OcrEngine>,
     pub paused: AtomicBool,
     pub focus_auto_paused: AtomicBool,
+    pub focus_lost_at: Mutex<Option<Instant>>,
     pub running: AtomicBool,
     pub exiting: AtomicBool,
     pub first_start: AtomicBool,
@@ -48,6 +49,7 @@ impl AppCore {
             ocr,
             paused: AtomicBool::new(true),
             focus_auto_paused: AtomicBool::new(false),
+            focus_lost_at: Mutex::new(None),
             running: AtomicBool::new(true),
             exiting: AtomicBool::new(false),
             first_start: AtomicBool::new(true),
@@ -243,6 +245,7 @@ impl AppCore {
                 return;
             }
             self.focus_auto_paused.store(false, Ordering::SeqCst);
+            *self.focus_lost_at.lock().unwrap() = None;
             self.paused.store(false, Ordering::SeqCst);
             self.set_status("运行中");
             if self.first_start.swap(false, Ordering::SeqCst) {
@@ -263,15 +266,36 @@ impl AppCore {
 
     pub fn pause(&self, reason: Option<&str>) {
         self.focus_auto_paused.store(false, Ordering::SeqCst);
+        *self.focus_lost_at.lock().unwrap() = None;
         self.pause_inner(reason);
     }
 
     pub fn pause_focus_lost(&self) {
         self.focus_auto_paused.store(true, Ordering::SeqCst);
+        *self.focus_lost_at.lock().unwrap() = Some(Instant::now());
         self.paused.store(true, Ordering::SeqCst);
         input::mouse_up_left();
         self.set_status("已暂停: 游戏窗口已失去焦点");
-        self.log("检测到游戏窗口失去焦点，已暂停，等待回到游戏后自动继续。");
+        self.log("检测到游戏窗口失去焦点，已暂停；1 分钟内回到游戏将自动继续。");
+    }
+
+    pub fn focus_resume_timed_out(&self) -> bool {
+        self.focus_lost_at
+            .lock()
+            .unwrap()
+            .map(|t| t.elapsed() >= Duration::from_secs(60))
+            .unwrap_or(false)
+    }
+
+    pub fn cancel_focus_auto_resume(&self) {
+        if !self.focus_auto_paused.swap(false, Ordering::SeqCst) {
+            return;
+        }
+        *self.focus_lost_at.lock().unwrap() = None;
+        if self.paused.load(Ordering::SeqCst) {
+            self.set_status("已暂停: 超过 1 分钟未回到游戏");
+            self.log("游戏窗口超过 1 分钟未恢复焦点，已取消自动恢复，请手动启动。");
+        }
     }
 
     pub fn resume_from_focus(&self) -> bool {
@@ -279,8 +303,10 @@ impl AppCore {
             || !self.focus_auto_paused.swap(false, Ordering::SeqCst)
             || !self.paused.load(Ordering::SeqCst)
         {
+            *self.focus_lost_at.lock().unwrap() = None;
             return false;
         }
+        *self.focus_lost_at.lock().unwrap() = None;
         self.paused.store(false, Ordering::SeqCst);
         self.set_status("运行中");
         self.log("检测到游戏窗口恢复焦点，自动继续运行。");
@@ -318,6 +344,7 @@ impl AppCore {
         let was_running = !self.paused.load(Ordering::SeqCst);
         if was_running {
             self.focus_auto_paused.store(false, Ordering::SeqCst);
+            *self.focus_lost_at.lock().unwrap() = None;
             self.paused.store(true, Ordering::SeqCst);
             input::mouse_up_left();
         }
@@ -405,18 +432,30 @@ impl AppCore {
                         minimized_logged = false;
                         if core.focus_auto_paused.load(Ordering::SeqCst) {
                             let m = core.vision.refresh_window();
-                            if m.hwnd != 0
+                            let focused = m.hwnd != 0
                                 && m.width > 0
                                 && m.height > 0
-                                && crate::vision::game_window_has_focus(&m) == Some(true)
-                            {
-                                let since = *focus_regain_since.get_or_insert_with(Instant::now);
+                                && crate::vision::game_window_has_focus(&m) == Some(true);
+                            if focused {
+                                if focus_regain_since.is_none() {
+                                    if core.focus_resume_timed_out() {
+                                        core.cancel_focus_auto_resume();
+                                        continue;
+                                    }
+                                    focus_regain_since = Some(Instant::now());
+                                }
+                                let since = focus_regain_since.unwrap();
                                 if since.elapsed() >= Duration::from_millis(300) {
                                     focus_regain_since = None;
                                     core.resume_from_focus();
                                     continue;
                                 }
                                 std::thread::sleep(Duration::from_millis(80));
+                                continue;
+                            }
+                            focus_regain_since = None;
+                            if core.focus_resume_timed_out() {
+                                core.cancel_focus_auto_resume();
                                 continue;
                             }
                         }
@@ -506,6 +545,7 @@ impl AppCore {
         self.exiting.store(true, Ordering::SeqCst);
         self.running.store(false, Ordering::SeqCst);
         self.focus_auto_paused.store(false, Ordering::SeqCst);
+        *self.focus_lost_at.lock().unwrap() = None;
         self.paused.store(true, Ordering::SeqCst);
         input::mouse_up_left();
     }

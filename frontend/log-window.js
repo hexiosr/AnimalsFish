@@ -44,7 +44,7 @@
     const { time, text } = splitLogLine(message);
     const div = document.createElement('div');
     let cls = 'log-line';
-    if (text.startsWith('钓到鱼:') || text.startsWith('钓到鱼：')) {
+    if (text.startsWith('钓到鱼:') || text.startsWith('钓到鱼：') || /^本轮第\d+条[:：]/.test(text)) {
       cls += ` log-catch log-catch-q${catchQualityLevel(text)}`;
     }
     div.className = cls;

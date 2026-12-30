@@ -20,6 +20,7 @@ struct Fisher {
     cast_no_effect_streak: u32,
     pending_gamepad_reel_prime: bool,
     cast_prompt_missing_started: Option<Instant>,
+    round_catch_count: u32,
 }
 
 pub fn run_worker_loop(core: Arc<AppCore>) {
@@ -31,6 +32,7 @@ pub fn run_worker_loop(core: Arc<AppCore>) {
         cast_no_effect_streak: 0,
         pending_gamepad_reel_prime: false,
         cast_prompt_missing_started: None,
+        round_catch_count: 0,
     };
     // Wait until the user resumes for the first time (and keep waiting while paused).
     while !f.core.exiting.load(Ordering::SeqCst) {
@@ -85,6 +87,7 @@ pub fn run_worker_loop(core: Arc<AppCore>) {
             }
         }
         f.reset_cycle();
+        f.round_catch_count = 0;
     }
     input::mouse_up_left();
 }
@@ -924,7 +927,9 @@ impl Fisher {
             self.reset_cycle();
             return;
         }
-        self.record_catch_non_blocking();
+        self.round_catch_count = self.round_catch_count.saturating_add(1);
+        let catch_index = self.round_catch_count;
+        self.record_catch_non_blocking(catch_index);
         self.core.log("收起渔获, 准备下一轮。");
         let closed = self.close_catch_popup();
         if closed {
@@ -1016,7 +1021,7 @@ impl Fisher {
         self.reset_cycle();
     }
 
-    fn record_catch_non_blocking(&mut self) {
+    fn record_catch_non_blocking(&mut self, catch_index: u32) {
         if !self.core.is_active() {
             return;
         }
@@ -1060,7 +1065,7 @@ impl Fisher {
                         } else {
                             format!("{}", data.weight)
                         };
-                        let caught_at = core.log_with_time(format!("钓到鱼: {name}, 重量: {weight}kg, 品质: {}", data.quality));
+                        let caught_at = core.log_with_time(format!("本轮第{catch_index}条: {name}, 重量: {weight}kg, 品质: {}", data.quality));
                         core.record_catch(&name, Some(&data.quality), data.weight, &caught_at);
                     }
                 },

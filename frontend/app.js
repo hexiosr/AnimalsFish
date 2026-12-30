@@ -893,7 +893,7 @@ function splitLogLine(message) {
 
 function logLineClass(message) {
   const text = splitLogLine(message).text;
-  if (text.startsWith('钓到鱼:') || text.startsWith('钓到鱼：')) {
+  if (text.startsWith('钓到鱼:') || text.startsWith('钓到鱼：') || /^本轮第\d+条[:：]/.test(text)) {
     return `log-line log-catch log-catch-q${catchQualityLevel(text)}`;
   }
   return 'log-line';
