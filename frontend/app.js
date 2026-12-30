@@ -1868,6 +1868,14 @@ function bindStaticEvents() {
     }
   });
 
+  $('detachLogsBtn')?.addEventListener('click', async () => {
+    try {
+      await call('open_log_window');
+    } catch (e) {
+      toast(`拆分日志窗口失败：${errMsg(e)}`, 'error');
+    }
+  });
+
   $('clearLogsBtn').addEventListener('click', async () => {
     try {
       await call('clear_logs');

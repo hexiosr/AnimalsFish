@@ -16,7 +16,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -1087,10 +1087,11 @@ fn set_gamepad_capture(state: State<'_, Arc<AppCore>>, active: bool) -> bool {
 }
 
 #[tauri::command]
-fn clear_logs(state: State<'_, Arc<AppCore>>) {
+fn clear_logs(app: AppHandle, state: State<'_, Arc<AppCore>>) {
     if let Ok(mut logs) = state.logs.lock() {
         logs.clear();
     }
+    let _ = app.emit("logs-cleared", ());
 }
 
 fn prune_old_logs(dir: &std::path::Path, keep: usize) {
@@ -1177,6 +1178,41 @@ fn window_close(state: State<'_, Arc<AppCore>>, window: WebviewWindow) -> Result
     window.close().map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn open_log_window(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+    if let Some(log_win) = app.get_webview_window("log") {
+        let _ = log_win.unminimize();
+        let _ = log_win.show();
+        let _ = log_win.set_focus();
+    } else {
+        let log_win = WebviewWindowBuilder::new(&app, "log", WebviewUrl::App("log.html".into()))
+            .title("AnimalsFish 运行日志")
+            .inner_size(620.0, 500.0)
+            .min_inner_size(380.0, 280.0)
+            .resizable(true)
+            .maximizable(false)
+            .decorations(false)
+            .transparent(false)
+            .shadow(true)
+            .center()
+            .build()
+            .map_err(|e| format!("打开日志窗口失败：{e}"))?;
+        let _ = log_win.set_focus();
+    }
+    window.minimize().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_log_window_pinned(window: WebviewWindow, value: bool) -> Result<bool, String> {
+    window.set_always_on_top(value).map_err(|e| e.to_string())?;
+    Ok(value)
+}
+
+#[tauri::command]
+fn close_log_window(window: WebviewWindow) -> Result<(), String> {
+    window.close().map_err(|e| e.to_string())
+}
+
 pub fn run() {
     #[cfg(windows)]
     unsafe {
@@ -1208,8 +1244,29 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { .. } = event {
-                if let Some(core) = window.try_state::<Arc<AppCore>>() {
-                    core.shutdown();
+                match window.label() {
+                    "main" => {
+                        if let Some(core) = window.try_state::<Arc<AppCore>>() {
+                            core.shutdown();
+                        }
+                        if let Some(log_win) = window.app_handle().get_webview_window("log") {
+                            let _ = log_win.close();
+                        }
+                    }
+                    "log" => {
+                        let exiting = window
+                            .try_state::<Arc<AppCore>>()
+                            .map(|core| core.exiting.load(Ordering::SeqCst))
+                            .unwrap_or(false);
+                        if !exiting {
+                            if let Some(main) = window.app_handle().get_webview_window("main") {
+                                let _ = main.show();
+                                let _ = main.unminimize();
+                                let _ = main.set_focus();
+                            }
+                        }
+                    }
+                    _ => {}
                 }
             }
         })
@@ -1250,7 +1307,10 @@ pub fn run() {
             open_data_folder,
             window_start_drag,
             window_minimize,
-            window_close
+            window_close,
+            open_log_window,
+            set_log_window_pinned,
+            close_log_window
         ])
         .run(tauri::generate_context!())
         .expect("error while running AnimalsFish");

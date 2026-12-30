@@ -1898,6 +1898,41 @@ html[data-theme="dark"] .toast.quality-tone.all { color: #fb923c; }
   from { opacity: 0; transform: translateY(-8px) scale(0.96); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
+
+/* ---------- detached log window ---------- */
+.log-window-app { display: flex; flex-direction: column; }
+.log-win-titlebar {
+  position: relative;
+  z-index: 2;
+  height: 36px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: 16px;
+  color: var(--titlebar-text);
+}
+.log-win-title { display: flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 700; pointer-events: none; }
+.log-win-actions { display: flex; align-items: stretch; height: 100%; }
+.log-win-btn {
+  width: 40px;
+  border: none;
+  background: transparent;
+  color: var(--titlebar-text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0.8;
+  transition: background 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+.log-win-btn:hover { background: var(--titlebar-hover); opacity: 1; }
+.log-win-btn.pinned { color: #2563eb; opacity: 1; }
+html[data-theme="dark"] .log-win-btn.pinned { color: #7db3ff; }
+.log-win-btn.close:hover { background: #e81123; color: #fff; }
+.log-win-body { position: relative; z-index: 1; flex: 1; min-height: 0; padding: 0 12px 12px; display: flex; flex-direction: column; }
+.log-win-card { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 9px; border-radius: 16px; }
+.log-win-card .log-field { padding: 10px 12px; }
 /* ---------- codex popover readability ---------- */
 .calendar-popover, .filter-popover {
   background: linear-gradient(160deg, rgba(255, 255, 255, 0.985), rgba(244, 249, 255, 0.96));

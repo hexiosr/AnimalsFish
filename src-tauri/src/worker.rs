@@ -609,16 +609,24 @@ impl Fisher {
                 last_known_bait = cur;
                 if cur < initial_bait {
                     let (dropped, confirm) = self.confirm_bait_drop(Some(initial_bait), Some(cur), 30);
+                    let detail = if confirm == Some(cur) {
+                        format!("{} -> {}，复核一致", initial_bait, cur)
+                    } else {
+                        format!(
+                            "{} -> {} -> {}",
+                            initial_bait, cur, confirm.map(|v| v.to_string()).unwrap_or_else(|| "未识别".into())
+                        )
+                    };
                     if dropped {
                         self.core.log(format!(
-                            "检测到鱼饵数量减少 ({} -> {} -> {}), 判定为咬钩。",
-                            initial_bait, cur, confirm.map(|v| v.to_string()).unwrap_or_else(|| "None".into())
+                            "检测到鱼饵数量减少（{}），判定为咬钩。",
+                            detail
                         ));
                         return true;
                     } else {
                         self.core.log(format!(
-                            "[调试] 疑似过渡帧，忽略 ({} -> {} -> {})",
-                            initial_bait, cur, confirm.map(|v| v.to_string()).unwrap_or_else(|| "None".into())
+                            "[调试] 疑似过渡帧，忽略（{}）",
+                            detail
                         ));
                     }
                 } else if cur > initial_bait {
