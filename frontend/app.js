@@ -956,13 +956,8 @@ function shortRodType(t) {
   return m ? m[1] : s.replace(/钓竿$/, '');
 }
 function getFishIconPath(fish) {
-  const map = window.FISH_ICON_MAP || {};
-  const candidates = [fish.name, fish.name_tw, ...(fish.aliases || []), fish.image_name].filter(Boolean);
-  for (const c of candidates) {
-    const hit = map[String(c).trim()];
-    if (hit) return hit;
-  }
-  return '';
+  const forms = getFishForms(fish);
+  return forms.length ? forms[forms.length - 1].src : '';
 }
 function fishZoomStyle(src) {
   const zoom = window.FISH_ZOOM_MAP?.[src];
