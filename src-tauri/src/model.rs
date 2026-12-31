@@ -875,6 +875,50 @@ impl Default for GlobalSettings {
     }
 }
 
+pub const SUPPORTED_LANGUAGES: [&str; 3] = ["simplified", "traditional", "english"];
+
+pub fn is_supported_language(lang: &str) -> bool {
+    SUPPORTED_LANGUAGES.contains(&lang)
+}
+
+/// 系统界面语言 -> 首次启动的默认界面语言：
+/// 繁体中文区域（台湾 / 香港 / 澳门）用繁体，其余中文区域（大陆 / 新加坡等）用简体，非中文用英文。
+#[cfg(windows)]
+fn system_language() -> &'static str {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetUserDefaultUILanguage() -> u16;
+    }
+    let lang_id = unsafe { GetUserDefaultUILanguage() };
+    if lang_id & 0x3ff == 0x04 {
+        match lang_id {
+            0x0404 | 0x0c04 | 0x1404 => "traditional",
+            _ => "simplified",
+        }
+    } else {
+        "english"
+    }
+}
+
+#[cfg(not(windows))]
+fn system_language() -> &'static str {
+    let locale = std::env::var("LANG")
+        .or_else(|_| std::env::var("LC_ALL"))
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if locale.starts_with("zh") {
+        if locale.contains("tw") || locale.contains("hk") || locale.contains("mo") || locale.contains("hant") {
+            "traditional"
+        } else {
+            "simplified"
+        }
+    } else if locale.is_empty() {
+        "simplified"
+    } else {
+        "english"
+    }
+}
+
 impl GlobalSettings {
     pub fn sanitize(&mut self) {
         if self.hotkey.trim().is_empty() {
@@ -889,7 +933,7 @@ impl GlobalSettings {
         if !matches!(self.theme.as_str(), "Light" | "Dark" | "System") {
             self.theme = "Light".into();
         }
-        if !matches!(self.language.as_str(), "simplified" | "traditional" | "english") {
+        if !is_supported_language(&self.language) {
             self.language = "simplified".into();
         }
         if !matches!(self.codex_default_view.as_str(), "all" | "today") {
@@ -987,12 +1031,25 @@ impl ConfigData {
     pub fn load() -> Self {
         let path = config_path();
         if let Ok(txt) = fs::read_to_string(&path) {
-            if let Ok(mut cfg) = serde_json::from_str::<ConfigData>(&txt) {
-                cfg.sanitize();
-                return cfg;
+            if let Ok(value) = serde_json::from_str::<serde_json::Value>(&txt) {
+                // 只有配置里已经存在受支持的语言值才视为“用户已选择”；缺失或无效视为首次启动。
+                let has_language = value
+                    .pointer("/global_settings/language")
+                    .and_then(|v| v.as_str())
+                    .map(is_supported_language)
+                    .unwrap_or(false);
+                if let Ok(mut cfg) = serde_json::from_value::<ConfigData>(value) {
+                    cfg.sanitize();
+                    if !has_language {
+                        cfg.global_settings.language = system_language().into();
+                        cfg.save();
+                    }
+                    return cfg;
+                }
             }
         }
         let mut cfg = ConfigData::default();
+        cfg.global_settings.language = system_language().into();
         cfg.sanitize();
         cfg.save();
         cfg
