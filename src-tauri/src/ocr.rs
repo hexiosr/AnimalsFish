@@ -26,7 +26,6 @@ pub struct OcrEngine {
     fish_names_set: HashSet<String>,
     variant_map: HashMap<String, String>,
     alias_map: HashMap<String, String>,
-    fish_rarities: HashMap<String, u8>,
     fish_catalog: Vec<FishCatalogEntry>,
     corrections: HashMap<String, String>,
 }
@@ -39,7 +38,6 @@ impl OcrEngine {
         let mut fish_names_set: HashSet<String> = HashSet::new();
         let mut variant_map: HashMap<String, String> = HashMap::new();
         let mut alias_map: HashMap<String, String> = HashMap::new();
-        let mut fish_rarities: HashMap<String, u8> = HashMap::new();
         let mut fish_catalog: Vec<FishCatalogEntry> = Vec::new();
         let mut hidden_aliases: HashMap<String, Vec<String>> = HashMap::new();
         if let Ok(txt) = std::fs::read_to_string(resource_root.join("fish.json")) {
@@ -68,8 +66,6 @@ impl OcrEngine {
                             entry.rarity_level = rarity;
                             fish_catalog.push(entry);
                         }
-                        fish_rarities.insert(name.to_string(), rarity);
-                        fish_rarities.insert(resolved.clone(), rarity);
                         if resolved != name {
                             alias_map.insert(name.to_string(), resolved.clone());
                         }
@@ -80,7 +76,6 @@ impl OcrEngine {
                             }
                         }
                         for var in variants {
-                            fish_rarities.insert(var.clone(), rarity);
                             if fish_names_set.insert(var.clone()) {
                                 fish_names_list.push(var.clone());
                             }
@@ -115,14 +110,9 @@ impl OcrEngine {
             fish_names_set,
             variant_map,
             alias_map,
-            fish_rarities,
             fish_catalog,
             corrections,
         }
-    }
-
-    pub fn fish_rarities(&self) -> HashMap<String, u8> {
-        self.fish_rarities.clone()
     }
 
     pub fn fish_catalog(&self) -> Vec<FishCatalogEntry> {

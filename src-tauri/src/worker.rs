@@ -1060,11 +1060,8 @@ impl Fisher {
                         } else {
                             data.canonical_name.trim().to_string()
                         };
-                        let weight = if data.weight.fract() == 0.0 && data.weight == 0.0 {
-                            "0.0".to_string()
-                        } else {
-                            format!("{}", data.weight)
-                        };
+                        // 重量识别失败时记 0.0，与其余日志里的重量写法保持一致。
+                        let weight = if data.weight == 0.0 { "0.0".to_string() } else { format!("{}", data.weight) };
                         let caught_at = core.log_with_time(format!("本轮第{catch_index}条: {name}, 重量: {weight}kg, 品质: {}", data.quality));
                         core.record_catch(&name, Some(&data.quality), data.weight, &caught_at);
                     }

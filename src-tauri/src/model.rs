@@ -681,6 +681,8 @@ pub struct FishCatalogEntry {
     pub name: String,
     #[serde(default)]
     pub name_tw: String,
+    #[serde(default)]
+    pub name_en: String,
     #[serde(rename = "type", default)]
     pub rod_type: String,
     #[serde(default)]
@@ -843,7 +845,6 @@ pub struct GlobalSettings {
     pub language: String,
     pub enable_jiashi: bool,
     pub enable_anti_afk: bool,
-    pub save_ocr_debug_screenshots: bool,
     pub jitter_range: i32,
     pub enable_gamepad: bool,
     pub gamepad_mappings: GamepadMappings,
@@ -864,7 +865,6 @@ impl Default for GlobalSettings {
             language: "simplified".into(),
             enable_jiashi: true,
             enable_anti_afk: false,
-            save_ocr_debug_screenshots: false,
             jitter_range: 0,
             enable_gamepad: false,
             gamepad_mappings: GamepadMappings::default(),
@@ -889,6 +889,9 @@ impl GlobalSettings {
         if !matches!(self.theme.as_str(), "Light" | "Dark" | "System") {
             self.theme = "Light".into();
         }
+        if !matches!(self.language.as_str(), "simplified" | "traditional" | "english") {
+            self.language = "simplified".into();
+        }
         if !matches!(self.codex_default_view.as_str(), "all" | "today") {
             self.codex_default_view = "all".into();
         }
@@ -907,8 +910,6 @@ pub struct ConfigData {
     pub current_preset: String,
     pub presets: BTreeMap<String, Preset>,
     pub global_settings: GlobalSettings,
-    pub current_bait: String,
-    pub current_account: String,
 }
 
 impl Default for ConfigData {
@@ -920,8 +921,6 @@ impl Default for ConfigData {
             current_preset: "1".into(),
             presets,
             global_settings: GlobalSettings::default(),
-            current_bait: "蔓越莓".into(),
-            current_account: "默认账号".into(),
         }
     }
 }

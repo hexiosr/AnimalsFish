@@ -888,7 +888,6 @@ html[data-theme="dark"] .update-dot { box-shadow: 0 0 0 2px #10131a, 0 0 0 3.5px
 .codex-all-btn.active { color: #0f766e; }
 .codex-view-select { width: 112px; height: 32px; border-radius: 12px; padding: 0 9px 0 12px; font-size: 12px; }
 .codex-today-btn { padding: 0 12px; }
-.codex-toolbar-right { gap: 8px; }
 .codex-toolbar-right .codex-stats { margin-right: 2px; }
 .date-picker-wrap, .filter-picker-wrap { position: relative; }
 .codex-date-btn {
@@ -1941,15 +1940,6 @@ html[data-theme="dark"] .log-win-btn.pinned { color: #7db3ff; }
 .log-win-card { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 9px; border-radius: 16px; }
 .log-win-card .log-field { padding: 10px 12px; }
 /* ---------- codex popover readability ---------- */
-.calendar-popover, .filter-popover {
-  background: linear-gradient(160deg, rgba(255, 255, 255, 0.985), rgba(244, 249, 255, 0.96));
-}
-html[data-theme="dark"] .calendar-popover, html[data-theme="dark"] .filter-popover {
-  background: linear-gradient(160deg, rgba(38, 51, 80, 0.98), rgba(21, 29, 49, 0.96));
-}
-.filter-popover {
-  width: 680px;
-}
 html:not([data-theme="dark"]) .filter-popover {
   background: linear-gradient(160deg, #ffffff, #f4f8ff);
 }

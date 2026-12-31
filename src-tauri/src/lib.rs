@@ -10,7 +10,6 @@ mod worker;
 use core::AppCore;
 use model::{CatchHistory, CatchHistoryView, ConfigData, FishCatalogEntry, GlobalSettings, Preset};
 use serde::Serialize;
-use std::collections::HashMap;
 use std::io::Read;
 use std::process::{Command, Stdio};
 use std::sync::atomic::Ordering;
@@ -32,7 +31,6 @@ struct Bootstrap {
     paused: bool,
     data_dir: String,
     version: String,
-    fish_rarities: HashMap<String, u8>,
     fish_catalog: Vec<FishCatalogEntry>,
     catch_history: CatchHistoryView,
 }
@@ -59,7 +57,6 @@ fn get_bootstrap(state: State<'_, Arc<AppCore>>) -> Bootstrap {
         paused: state.paused.load(Ordering::SeqCst),
         data_dir: model::data_dir().to_string_lossy().to_string(),
         version: env!("CARGO_PKG_VERSION").to_string(),
-        fish_rarities: state.ocr.fish_rarities(),
         fish_catalog: state.ocr.fish_catalog(),
         catch_history: state.catch_history_snapshot(),
     }
@@ -85,15 +82,6 @@ fn set_fish_max_weight(
 struct QualityToggleResult {
     history: CatchHistoryView,
     unlocked: bool,
-}
-
-fn catch_history_view(history: &CatchHistory) -> CatchHistoryView {
-    CatchHistoryView {
-        today: model::local_date_key(),
-        days: history.days.clone(),
-        max_weights: history.max_weights.clone(),
-        selected_qualities: history.selected_qualities.clone(),
-    }
 }
 
 #[tauri::command]
@@ -154,7 +142,7 @@ fn toggle_fish_quality(
         if !history.set_selected_qualities(&fish_name, &current) {
             return Err("保存品质失败".into());
         }
-        (catch_history_view(&history), unlocked)
+        (AppCore::history_view(&history), unlocked)
     };
     let _ = state.app.emit("catch-history", history_view.clone());
     Ok(QualityToggleResult {
@@ -181,7 +169,7 @@ fn toggle_all_fish_qualities(
         if !history.set_selected_qualities(&fish_name, &next) {
             return Err("保存品质失败".into());
         }
-        (catch_history_view(&history), !all_selected)
+        (AppCore::history_view(&history), !all_selected)
     };
     let _ = state.app.emit("catch-history", history_view.clone());
     Ok(QualityToggleResult {
@@ -721,6 +709,7 @@ fn install_update(
         let _ = std::fs::remove_file(&new_exe);
         return Err("已取消下载更新".into());
     }
+    // 文件大小在下载循环里已经校验过（>= 1 MB），这里只把进度条推到 100%。
     let downloaded = std::fs::metadata(&new_exe).map(|m| m.len()).unwrap_or(0);
     let _ = app.emit(
         "update-progress",
@@ -730,11 +719,6 @@ fn install_update(
             "total": total_size.max(downloaded),
         }),
     );
-    let size = std::fs::metadata(&new_exe).map(|m| m.len()).unwrap_or(0);
-    if size < 1_000_000 {
-        let _ = std::fs::remove_file(&new_exe);
-        return Err("下载到的更新文件无效".into());
-    }
     let script_path = updates_dir.join("apply_update.ps1");
     let script = r#"param([int]$WaitPid, [string]$NewFile, [string]$Target)
 for ($i = 0; $i -lt 240; $i++) {
@@ -941,8 +925,7 @@ fn add_preset(state: State<'_, Arc<AppCore>>, source_key: String, name: String) 
     let label = {
         let mut cfg = state.config.lock().unwrap();
         let key = cfg.add_preset(&source_key, &name)?;
-        let p = cfg.presets.get(&key).unwrap().clone();
-        let label = format!("{}（{}）", p.display_name, p.template_name);
+        let label = AppCore::display_label(&cfg, &key);
         (key, label)
     };
     state.log(format!("已新增预设 {}", label.1));

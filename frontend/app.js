@@ -24,7 +24,6 @@ const state = {
   status: '已停止',
   paused: true,
   logs: [],
-  fishRarities: {},
   fishCatalog: [],
   catchHistory: { today: '', days: {}, max_weights: {}, selected_qualities: {} },
   codexModalFish: '',
@@ -60,6 +59,7 @@ const ui = {
   draft: null,
   draftKey: null,
   fishMeta: {},
+  langMode: null,
   captureTarget: null,
   gamepadCapturing: false,
   gamepadButton: null,
@@ -127,14 +127,6 @@ function isDefaultSlot(key) {
   return key === '1' || key === '2';
 }
 
-function presetDisplayLabel(key) {
-  const p = state.config.presets[key];
-  if (!p) return key;
-  if (isDefaultSlot(key) || p.display_name === p.template_name) return p.display_name;
-  const templateLabel = p.template_name === '路亚轻竿' ? '预设参数' : p.template_name;
-  return `${p.display_name}（${templateLabel}）`;
-}
-
 function uniqueDisplayName(base, excludeKey) {
   const clean = (base || '').trim() || '新预设';
   const names = new Set(
@@ -161,6 +153,56 @@ function applyTheme(mode) {
   document.querySelectorAll('#titlebarTheme .titlebar-theme-btn').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.themeMode === mode);
   });
+}
+
+// ---------- language (简体 / 繁體) ----------
+function normalizeLanguage(mode) {
+  if (mode === 'traditional') return 'traditional';
+  if (mode === 'english') return 'english';
+  return 'simplified';
+}
+
+function isEnLang() {
+  return window.I18N?.mode === 'english';
+}
+
+// 语言相关的动态文案：简体 / 繁体共用一个中文串（繁体由引擎自动转），英文时用第二段。
+function T(zh, en) {
+  return isEnLang() ? en : zh;
+}
+
+function applyLanguage(mode) {
+  const lang = normalizeLanguage(mode);
+  document.querySelectorAll('#titlebarLang .titlebar-theme-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.langMode === lang);
+  });
+  const changed = normalizeLanguage(ui.langMode) !== lang;
+  ui.langMode = lang;
+  if (window.I18N) window.I18N.setMode(lang);
+  // 语言按钮本身固定显示“简体 / 繁體 / EN”，不参与转换，所以提示语在这里按当前语言单独设置。
+  const tips = lang === 'english'
+    ? { simplified: 'Language: Simplified Chinese', traditional: 'Language: Traditional Chinese', english: 'Language: English' }
+    : lang === 'traditional'
+      ? { simplified: '介面語言：簡體中文', traditional: '介面語言：繁體中文', english: '介面語言：English' }
+      : { simplified: '界面语言：简体中文', traditional: '界面语言：繁體中文', english: '界面语言：English' };
+  document.querySelectorAll('#titlebarLang .titlebar-theme-btn').forEach((btn) => {
+    if (tips[btn.dataset.langMode]) btn.dataset.tip = tips[btn.dataset.langMode];
+  });
+  return changed;
+}
+
+// 图鉴里展示的鱼名：繁体优先用 fish.json 的 name_tw，英文用官方 name_en（缺失时再走转换/兜底）。
+function fishDisplayName(fish) {
+  if (!fish) return '';
+  const i18n = window.I18N;
+  if (i18n?.isEnglish()) return fish.name_en && String(fish.name_en).trim() ? String(fish.name_en).trim() : String(fish.name || '');
+  const base = i18n?.isTraditional() && fish.name_tw && String(fish.name_tw).trim() ? String(fish.name_tw).trim() : fish.name;
+  return i18n ? i18n.convert(base) : base;
+}
+
+function fishDisplayNameByKey(fishName) {
+  const fish = (state.fishCatalog || []).find((f) => f && f.name === fishName);
+  return fish ? fishDisplayName(fish) : fishName;
 }
 
 // ---------- config / draft ----------
@@ -191,9 +233,16 @@ function applyConfig(cfg, resetDraft = false) {
     resetFishDraft();
   }
   applyTheme(cfg.global_settings.theme);
+  const langChanged = applyLanguage(cfg.global_settings.language);
+  if (langChanged) renderLogs();
   renderBanner();
   renderFish();
   renderGlobal();
+  if (langChanged && state.page === 'codex') {
+    // 语言切换后重新渲染，让鱼名等按当前语言显示。
+    renderCodex();
+    if (state.codexModalFish && !$('codexModal')?.classList.contains('hidden')) renderCodexModal();
+  }
 }
 
 // ---------- banner ----------
@@ -426,7 +475,8 @@ function renderGlobal() {
     makeItemHtml(
       ICONS.sliders,
       '时间抖动范围',
-      '操作时间的随机波动百分比',
+      // 后端只对“放线时间”做随机抖动（见 worker.rs 的 add_jitter），抛竿时长决定抛竿力度，不做抖动。
+      '放线时间的随机波动百分比',
       `<div class="control-row">
         <input class="jitter-range" id="jitterRange" type="range" min="0" max="30" step="1" value="${jitter}" style="--pct:${pct}%" />
         <span class="jitter-label" id="jitterLabel">${jitter}%</span>
@@ -868,50 +918,8 @@ function updateTimerDisplay() {
 }
 
 // ---------- logs ----------
-// 钓到鱼日志按鱼获品质着色（标准/非凡/稀有/史诗/传奇）
-const QUALITY_LEVEL = {
-  标准: 1, 標準: 1,
-  非凡: 2,
-  稀有: 3, 稀少: 3,
-  史诗: 4, 史詩: 4,
-  传奇: 5, 傳奇: 5, 传说: 5, 傳說: 5,
-};
-
-function catchQualityLevel(text) {
-  const qMatch = text.match(/品质[:：]\s*([^\s,，]+)/);
-  const quality = qMatch ? qMatch[1].trim() : '';
-  return QUALITY_LEVEL[quality] || 1;
-}
-
-const LOG_TIME_RE = /^(\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\])\s*(.*)$/s;
-
-function splitLogLine(message) {
-  const raw = String(message ?? '');
-  const m = LOG_TIME_RE.exec(raw);
-  return m ? { time: m[1], text: m[2] } : { time: '', text: raw };
-}
-
-function logLineClass(message) {
-  const text = splitLogLine(message).text;
-  if (text.startsWith('钓到鱼:') || text.startsWith('钓到鱼：') || /^本轮第\d+条[:：]/.test(text)) {
-    return `log-line log-catch log-catch-q${catchQualityLevel(text)}`;
-  }
-  return 'log-line';
-}
-
-function createLogNode(message) {
-  const { time, text } = splitLogLine(message);
-  const div = document.createElement('div');
-  div.className = logLineClass(message);
-  if (time) {
-    const span = document.createElement('span');
-    span.className = 'log-time';
-    span.textContent = time;
-    div.appendChild(span);
-  }
-  div.appendChild(document.createTextNode(text));
-  return div;
-}
+// 日志行的拆分、分类与 DOM 生成见 log-shared.js（与独立日志窗口共用）。
+const createLogNode = (message) => window.LogShared.createLogNode(message);
 
 function appendLog(message) {
   state.logs.push(message);
@@ -937,6 +945,8 @@ function renderLogs() {
 
 // ---------- codex ----------
 const RARITY_LABELS = { 1: '标准', 2: '非凡', 3: '稀有', 4: '史诗', 5: '传说', 6: '传奇' };
+// 注意：这是本工具按售价划分的 6 个档位，不是游戏的 5 档品质；游戏没有官方英文档位名，第 6 档取 Mythic。
+const RARITY_LABELS_EN = { 1: 'Standard', 2: 'Uncommon', 3: 'Rare', 4: 'Epic', 5: 'Legendary', 6: 'Mythic' };
 const QUALITY_NAMES = ['标准', '非凡', '稀有', '史诗', '传奇'];
 function qualityToast(message, quality) {
   const qi = QUALITY_NAMES.indexOf(quality);
@@ -968,7 +978,24 @@ function parseDateKey(key) {
 function formatDailyDate(dateKey) {
   const m = String(dateKey || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!m) return dateKey || '';
+  if (isEnLang()) return `${m[1]}-${m[2]}-${m[3]}`;
   return `${m[1]}年${Number(m[2])}月${Number(m[3])}日`;
+}
+const EN_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const EN_WEEKDAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+function monthCellLabel(m) {
+  return isEnLang() ? (EN_MONTHS[m - 1] || String(m)) : `${m}月`;
+}
+function yearCellLabel(y) {
+  return isEnLang() ? String(y) : `${y}年`;
+}
+function rarityBadgeLabel(level) {
+  if (isEnLang()) return `Lv.${level} · ${RARITY_LABELS_EN[level] || ''}`;
+  return `${level}级${RARITY_LABELS[level] || ''}`;
+}
+function rarityOptionLabel(level) {
+  if (isEnLang()) return `Lv.${level} · ${RARITY_LABELS_EN[level] || ''}`;
+  return `${level}级 · ${RARITY_LABELS[level] || ''}`;
 }
 function shortRodType(t) {
   const s = String(t || '').trim();
@@ -1017,7 +1044,15 @@ function applyCatchHistory(history) {
 
 function sortCodexEntries(entries, isDayView = false) {
   const arr = [...entries];
-  const byName = (a, b) => a.fish.name.localeCompare(b.fish.name, 'zh-CN');
+  // 按名称排序：简繁两种中文模式都用简体名的拼音序（zh-CN 排序规则），这样切换繁体后顺序不变；
+  // 浏览器对 zh-Hant 默认按笔画/部首排序，直接用繁体名会得到完全不同的顺序。
+  // 英文模式按官方英文名的字母序。
+  const isEn = !!window.I18N?.isEnglish();
+  const sortKey = (fish) => (isEn && fish.name_en ? String(fish.name_en) : String(fish.name || ''));
+  const sortLocale = isEn ? 'en' : 'zh-CN';
+  const byName = (a, b) =>
+    sortKey(a.fish).localeCompare(sortKey(b.fish), sortLocale) ||
+    fishDisplayName(a.fish).localeCompare(fishDisplayName(b.fish), sortLocale);
   const byQuality = (a, b) => {
     const qa = a.quality ? QUALITY_NAMES.indexOf(a.quality) : -1;
     const qb = b.quality ? QUALITY_NAMES.indexOf(b.quality) : -1;
@@ -1090,12 +1125,12 @@ function fishCardHtml(entry, isDayView) {
     if (qi >= 0 && forms[qi]?.src) iconPath = forms[qi].src;
   }
   const art = iconPath
-    ? `<div class="fish-art"><img src="${escapeHtml(iconPath)}"${fishZoomStyle(iconPath)} alt="${escapeHtml(fish.name)}" draggable="false" loading="lazy" onerror="this.parentElement.classList.add('no-icon');this.remove()">${ICONS.fish}</div>`
+    ? `<div class="fish-art"><img src="${escapeHtml(iconPath)}"${fishZoomStyle(iconPath)} alt="${escapeHtml(fishDisplayName(fish))}" draggable="false" loading="lazy" onerror="this.parentElement.classList.add('no-icon');this.remove()">${ICONS.fish}</div>`
     : `<div class="fish-art no-icon">${ICONS.fish}</div>`;
   const caught = isDayView ? Number(entry.count || 0) > 0 : !!entry.caught;
   let badgeHtml = '';
   if (isDayView && entry.count > 0) {
-    badgeHtml = `<span class="fish-count-badge">${entry.count}<small>次</small></span>`;
+    badgeHtml = `<span class="fish-count-badge">${entry.count}<small>${T('次', '×')}</small></span>`;
   } else if (!isDayView && caught) {
     const allUnlocked = QUALITY_NAMES.every((q) => entry.qualities?.has(q));
     badgeHtml = `<span class="fish-caught-badge">✓ ${allUnlocked ? '已收录' : '已点亮'}</span>`;
@@ -1120,7 +1155,7 @@ function fishCardHtml(entry, isDayView) {
     <div class="fish-card-loc">${CODEX_LOC_SVG}<span>${escapeHtml(locLabel)}</span></div>
     ${art}
     <div class="fish-name-row">
-      <span class="fish-name">${escapeHtml(fish.name)}</span>
+      <span class="fish-name">${escapeHtml(fishDisplayName(fish))}</span>
       ${typeHtml}
     </div>
     <div class="fish-conditions">
@@ -1161,7 +1196,7 @@ async function renderCodex() {
   $('codexStat1Value').textContent = view.stats.value1;
   $('codexStat2Label').textContent = view.stats.label2;
   $('codexStat2Value').textContent = view.stats.value2;
-  $('codexDateBtnText').textContent = isDayView ? view.date_label : '选择日期';
+  $('codexDateBtnText').textContent = isDayView ? (isEnLang() ? formatDailyDate(state.codexDate) : view.date_label) : '选择日期';
 
   const daySummary = $('codexDaySummary');
   if (daySummary) {
@@ -1211,7 +1246,7 @@ async function renderCodex() {
     clearDayBtn.disabled = emptyDay;
     clearDayBtn.dataset.tip = emptyDay
       ? '当前日期没有钓获记录'
-      : `清除 ${view.date_label || formatDailyDate(state.codexDate)} 的全部钓获记录（不影响图鉴）`;
+      : T(`清除 ${view.date_label || formatDailyDate(state.codexDate)} 的全部钓获记录（不影响图鉴）`, `Clear all catches on ${formatDailyDate(state.codexDate)} (codex unchanged)`);
   }
   const reverseBtn = $('codexSortReverseBtn');
   if (reverseBtn) {
@@ -1310,6 +1345,14 @@ async function renderCodexModal() {
   const weathers = [...new Set(conds.flatMap((c) => c.weather || []))];
   const seasons = [...new Set(conds.flatMap((c) => c.season || []))];
   const forms = getFishForms(fish);
+  // 没有明确选中某个形态时，取已点亮的最高品质；都没有则用最高品质的图。
+  const fallbackFormIdx = () => {
+    let idx = -1;
+    for (let i = QUALITY_NAMES.length - 1; i >= 0; i--) {
+      if (displayQualities.has(QUALITY_NAMES[i])) { idx = i; break; }
+    }
+    return idx < 0 || idx >= forms.length ? forms.length - 1 : idx;
+  };
   let formIdx = state.codexModalForm;
   if (!forms.length) {
     formIdx = -1;
@@ -1318,25 +1361,16 @@ async function renderCodexModal() {
     const dayQuality = dayEntry?.quality || state.codexModalQuality || '';
     const qi = QUALITY_NAMES.indexOf(dayQuality);
     formIdx = qi >= 0 && qi < forms.length ? qi : -1;
-    if (formIdx < 0) {
-      for (let i = QUALITY_NAMES.length - 1; i >= 0; i--) {
-        if (displayQualities.has(QUALITY_NAMES[i])) { formIdx = i; break; }
-      }
-      if (formIdx < 0 || formIdx >= forms.length) formIdx = forms.length - 1;
-    }
+    if (formIdx < 0) formIdx = fallbackFormIdx();
   } else if (!Number.isInteger(formIdx) || formIdx < 0 || formIdx >= forms.length) {
-    formIdx = -1;
-    for (let i = QUALITY_NAMES.length - 1; i >= 0; i--) {
-      if (displayQualities.has(QUALITY_NAMES[i])) { formIdx = i; break; }
-    }
-    if (formIdx < 0 || formIdx >= forms.length) formIdx = forms.length - 1;
+    formIdx = fallbackFormIdx();
   }
   state.codexModalForm = formIdx;
   const form = forms.length ? forms[formIdx] : null;
   const iconPath = form ? form.src : getFishIconPath(fish);
   const art = `<div class="modal-fish-art ${iconPath ? '' : 'no-icon'}">${
     iconPath
-      ? `<img src="${escapeHtml(iconPath)}"${fishZoomStyle(iconPath)} alt="${escapeHtml(fish.name)}${form ? ` ${escapeHtml(form.label || '')}` : ''}" draggable="false" onerror="this.remove();this.parentElement.classList.add('no-icon')">`
+      ? `<img src="${escapeHtml(iconPath)}"${fishZoomStyle(iconPath)} alt="${escapeHtml(fishDisplayName(fish))}${form ? ` ${escapeHtml(form.label || '')}` : ''}" draggable="false" onerror="this.remove();this.parentElement.classList.add('no-icon')">`
       : ''
   }${ICONS.fish}</div>`;
   const formSwitcher = !isDayView && forms.length > 1 ? `<div class="modal-form-switcher">
@@ -1379,7 +1413,7 @@ async function renderCodexModal() {
     : (isLit ? `<span class="modal-pill caught">✓ ${allUnlocked ? '已收录' : '已点亮'}</span>` : '');
   panel.innerHTML = `
     <div class="modal-head">
-      <div class="modal-title">${escapeHtml(fish.name)}</div>
+      <div class="modal-title">${escapeHtml(fishDisplayName(fish))}</div>
       <button class="modal-close" type="button" data-codex-close aria-label="关闭">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
@@ -1389,7 +1423,7 @@ async function renderCodexModal() {
       ${formSwitcher}
       <div class="modal-pills">
         ${fish.rod_type ? `<span class="modal-pill rod">${CODEX_ROD_SVG}<span>${escapeHtml(fish.rod_type)}</span></span>` : ''}
-        <span class="modal-pill rarity">${level}级${RARITY_LABELS[level] || ''}</span>
+        <span class="modal-pill rarity">${rarityBadgeLabel(level)}</span>
         ${caughtPill}
       </div>
     </div>
@@ -1456,7 +1490,7 @@ async function toggleCodexModalQuality(quality) {
   try {
     const result = await call('toggle_fish_quality', { fishName, quality });
     applyCatchHistory(result.history);
-    qualityToast(result.unlocked ? `已解锁「${fishName}」${quality}品质` : `已取消「${fishName}」${quality}品质`, quality);
+    qualityToast(result.unlocked ? `已解锁「${fishDisplayNameByKey(fishName)}」${quality}品质` : `已取消「${fishDisplayNameByKey(fishName)}」${quality}品质`, quality);
   } catch (e) {
     toast(`保存品质失败：${errMsg(e)}`, 'error');
   }
@@ -1471,7 +1505,7 @@ async function toggleCardQuality(fishName, quality) {
       if (qi >= 0) state.codexModalForm = qi;
     }
     applyCatchHistory(result.history);
-    qualityToast(result.unlocked ? `已解锁「${fishName}」${quality}品质` : `已取消「${fishName}」${quality}品质`, quality);
+    qualityToast(result.unlocked ? `已解锁「${fishDisplayNameByKey(fishName)}」${quality}品质` : `已取消「${fishDisplayNameByKey(fishName)}」${quality}品质`, quality);
   } catch (e) {
     toast(`保存品质失败：${errMsg(e)}`, 'error');
   }
@@ -1486,7 +1520,7 @@ async function toggleAllCodexModalQualities() {
   try {
     const result = await call('toggle_all_fish_qualities', { fishName });
     applyCatchHistory(result.history);
-    toast(result.unlocked ? `已解锁「${fishName}」全部品质` : `已取消「${fishName}」全部品质`, 'success', 1600, 'quality-tone all');
+    toast(result.unlocked ? `已解锁「${fishDisplayNameByKey(fishName)}」全部品质` : `已取消「${fishDisplayNameByKey(fishName)}」全部品质`, 'success', 1600, 'quality-tone all');
   } catch (e) {
     toast(`保存品质失败：${errMsg(e)}`, 'error');
   }
@@ -1540,7 +1574,7 @@ async function renderFilterPopover() {
   }
   const groups = [
     ['type', '钓竿类型', opt.type, (v) => v],
-    ['rarity', '稀有度', opt.rarity, (v) => `${v}级 · ${RARITY_LABELS[Number(v)] || ''}`],
+    ['rarity', '稀有度', opt.rarity, (v) => rarityOptionLabel(Number(v))],
     ['location', '地点', opt.location, (v) => v],
     ['time', '时段', opt.time, (v) => v],
     ['weather', '天气', opt.weather, (v) => v],
@@ -1594,24 +1628,26 @@ function renderCalendar() {
     if (key === state.codexDate) cls.push('selected');
     if (total > 0) cls.push('has-catch');
     const speciesCount = day ? Object.keys(day.counts || {}).length : 0;
-    const title = total > 0 ? `${key}：${speciesCount} 种鱼 / ${total} 次` : `${key}：无钓获记录`;
+    const title = total > 0
+      ? T(`${key}：${speciesCount} 种鱼 / ${total} 次`, `${key}: ${speciesCount} species / ${total} catches`)
+      : T(`${key}：无钓获记录`, `${key}: no catches`);
     cells.push(`<button type="button" class="${cls.join(' ')}" data-cal-day="${key}" aria-label="${escapeHtml(title)}">${dayNum}</button>`);
   }
   pop.innerHTML = `
     <div class="calendar-head">
       <div class="calendar-title-group">
-        <button class="calendar-year-btn${state.calendarYearOpen ? ' open' : ''}" type="button" data-cal-year-toggle aria-expanded="${state.calendarYearOpen ? 'true' : 'false'}" data-tip="选择年份">${year}年<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
-        <button class="calendar-year-btn${state.calendarMonthOpen ? ' open' : ''}" type="button" data-cal-month-toggle aria-expanded="${state.calendarMonthOpen ? 'true' : 'false'}" data-tip="选择月份">${month}月<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        <button class="calendar-year-btn${state.calendarYearOpen ? ' open' : ''}" type="button" data-cal-year-toggle aria-expanded="${state.calendarYearOpen ? 'true' : 'false'}" data-tip="选择年份">${yearCellLabel(year)}<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        <button class="calendar-year-btn${state.calendarMonthOpen ? ' open' : ''}" type="button" data-cal-month-toggle aria-expanded="${state.calendarMonthOpen ? 'true' : 'false'}" data-tip="选择月份">${monthCellLabel(month)}<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
       </div>
     </div>
     ${state.calendarYearOpen ? renderCalendarYearPanel(year) : state.calendarMonthOpen ? renderCalendarMonthPanel(month) : `
-    <div class="calendar-weekdays">${['一', '二', '三', '四', '五', '六', '日'].map((d) => `<span>${d}</span>`).join('')}</div>
+    <div class="calendar-weekdays">${(isEnLang() ? EN_WEEKDAYS : ['一', '二', '三', '四', '五', '六', '日']).map((d) => `<span>${d}</span>`).join('')}</div>
     <div class="calendar-grid">${cells.join('')}</div>`}`;
 }
 function renderCalendarMonthPanel(currentMonth) {
   const months = [];
   for (let m = 1; m <= 12; m++) {
-    months.push(`<button type="button" class="calendar-year-cell${m === currentMonth ? ' selected' : ''}" data-cal-month="${m}">${m}月</button>`);
+    months.push(`<button type="button" class="calendar-year-cell${m === currentMonth ? ' selected' : ''}" data-cal-month="${m}">${monthCellLabel(m)}</button>`);
   }
   return `
     <div class="calendar-year-panel calendar-month-panel">
@@ -1673,7 +1709,7 @@ function setCodexDate(dateKey) {
     state.calendarMonth = state.codexDate.slice(0, 7);
     const [y, m, d] = state.codexDate.split('-');
     if (y && m && d) {
-      toast(`已选择 ${y}年${Number(m)}月${Number(d)}日`, 'success', 1800);
+      toast(T(`已选择 ${y}年${Number(m)}月${Number(d)}日`, `Selected ${y}-${m}-${d}`), 'success', 1800);
     }
   }
   setCalendarOpen(false);
@@ -1782,7 +1818,7 @@ async function onRenamePreset() {
     applyConfig(cfg, false);
     toast(`预设已重命名为 ${name}`, 'success');
   } catch (e) {
-    toast(errMsg(e), 'success', 2800);
+    toast(errMsg(e), 'error', 2800);
   }
 }
 
@@ -1807,7 +1843,7 @@ async function onDeletePreset() {
     applyConfig(cfg, true);
     toast(`预设 ${cur.display_name} 已删除`, 'success');
   } catch (e) {
-    toast(errMsg(e), 'success', 2800);
+    toast(errMsg(e), 'error', 2800);
   }
 }
 
@@ -1847,6 +1883,16 @@ function bindStaticEvents() {
       if (state.config.global_settings.theme === mode) return;
       applyTheme(mode);
       const cfg = await saveGlobal({ theme: mode });
+      if (cfg) applyConfig(cfg, false);
+    });
+  });
+
+  $('titlebarLang')?.querySelectorAll('.titlebar-theme-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const mode = btn.dataset.langMode;
+      if (!state.config || normalizeLanguage(state.config.global_settings.language) === mode) return;
+      // 保存后由 applyConfig -> applyLanguage 统一切换语言并重绘图鉴。
+      const cfg = await saveGlobal({ language: mode });
       if (cfg) applyConfig(cfg, false);
     });
   });
@@ -1966,7 +2012,15 @@ function bindStaticEvents() {
   $('codexClearHistoryBtn')?.addEventListener('click', clearHistoryCatches);
   $('updateBtn')?.addEventListener('click', onUpdateButtonClick);
   $('codexSearchInput')?.addEventListener('input', (e) => {
-    state.codexSearch = e.target.value || '';
+    // 繁体模式下把搜索词转成简体去匹配鱼种数据（数据源为简体，鱼名繁体写法由 Rust 侧一并匹配）。
+    const raw = e.target.value || '';
+    const i18n = window.I18N;
+    if (i18n?.isEnglish()) {
+      // 图鉴数据是中文：输入的地点/天气/时段/鱼竿等英文词先换回中文再检索；鱼名可直接按英文匹配。
+      state.codexSearch = i18n.englishTermToZh(raw) || raw;
+    } else {
+      state.codexSearch = i18n?.isTraditional() ? i18n.toSimplified(raw) : raw;
+    }
     if (state.codexSearchTimer) clearTimeout(state.codexSearchTimer);
     state.codexSearchTimer = setTimeout(() => {
       state.codexSearchTimer = null;
@@ -2241,7 +2295,10 @@ async function clearDayCatches(date) {
   const dateLabel = formatDailyDate(target);
   const ok = await openModal({
     title: '清除当日钓获',
-    message: `仅清除 ${dateLabel} 这一天的钓获记录：鱼种、次数、品质次数和当日最大重量；不会影响图鉴点亮状态，也不会影响其他日期的钓获记录。此操作无法恢复，确定清除吗？`,
+    message: T(
+      `仅清除 ${dateLabel} 这一天的钓获记录：鱼种、次数、品质次数和当日最大重量；不会影响图鉴点亮状态，也不会影响其他日期的钓获记录。此操作无法恢复，确定清除吗？`,
+      `This deletes the catch records of ${dateLabel}: species, counts, quality counts and max weight of the day. The codex and other dates are not affected. This cannot be undone. Continue?`
+    ),
     confirmText: '确认清除当日钓获',
     danger: true,
   });
@@ -2250,7 +2307,7 @@ async function clearDayCatches(date) {
     const history = await call('clear_day_catches', { date: target });
     applyCatchHistory(history || {});
     if (state.page === 'codex') renderCodex();
-    toast(`${dateLabel} 的钓获已清除，图鉴保持不变`, 'error', 2400);
+    toast(T(`${dateLabel} 的钓获已清除，图鉴保持不变`, `Catches on ${dateLabel} cleared; codex unchanged`), 'error', 2400);
   } catch (e) {
     toast(`清除当日钓获失败：${errMsg(e)}`, 'error');
   }
@@ -2492,8 +2549,16 @@ async function init() {
   }
   state.dataDir = boot.data_dir || '';
   state.config = boot.config;
-  state.fishRarities = boot.fish_rarities || {};
   state.fishCatalog = (Array.isArray(boot.fish_catalog) ? boot.fish_catalog : []).map((f) => ({ ...f, rod_type: f.rod_type || f.type || '' }));
+  // 注入鱼名对照（简/繁 -> 官方英文名），供日志翻译把嵌入的鱼名换成英文。
+  if (window.I18N?.setFishNames) {
+    const namePairs = {};
+    for (const f of state.fishCatalog) {
+      if (f.name && f.name_en) namePairs[f.name] = f.name_en;
+      if (f.name_tw && f.name_en) namePairs[f.name_tw] = f.name_en;
+    }
+    window.I18N.setFishNames(namePairs);
+  }
   applyCatchHistory(boot.catch_history || {});
   updateFilterBadge();
   state.logs = Array.isArray(boot.logs) ? boot.logs.slice(-500) : [];
@@ -2502,6 +2567,7 @@ async function init() {
   ui.bootLoaded = true;
   resetFishDraft();
   applyTheme(state.config.global_settings.theme);
+  applyLanguage(state.config.global_settings.language);
   renderBanner();
   document.documentElement.dataset.booted = '1';
   renderFish();

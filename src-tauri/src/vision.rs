@@ -565,6 +565,55 @@ impl Vision {
         Some(st)
     }
 
+    /// 计算模板左上角放在 region 的 (x, y) 处时的归一化互相关（NCC，-1..1）。
+    /// 有效像素不足（模板掩码几乎全透明）时返回 None；方差为 0 的平坦区域记 0 分。
+    fn ncc_at(region: &GrayImage, tpl: &ScaledTemplate, x: i32, y: i32) -> Option<f64> {
+        let rw = region.width() as i32;
+        let tw = tpl.gray.width() as i32;
+        let th = tpl.gray.height() as i32;
+        let tr = region.as_raw();
+        let tt = tpl.gray.as_raw();
+        let mask = tpl.mask.as_deref();
+        let mut n = 0.0;
+        let mut sum_i = 0.0;
+        let mut sum_t = 0.0;
+        let mut sum_ii = 0.0;
+        let mut sum_tt = 0.0;
+        let mut sum_it = 0.0;
+        for ty in 0..th {
+            let rrow = ((y + ty) * rw + x) as usize;
+            let trow = (ty * tw) as usize;
+            for tx in 0..tw {
+                let ti = trow + tx as usize;
+                if let Some(m) = mask {
+                    if m[ti] == 0 {
+                        continue;
+                    }
+                }
+                let iv = tr[rrow + tx as usize] as f64;
+                let tv = tt[ti] as f64;
+                n += 1.0;
+                sum_i += iv;
+                sum_t += tv;
+                sum_ii += iv * iv;
+                sum_tt += tv * tv;
+                sum_it += iv * tv;
+            }
+        }
+        if n < 4.0 {
+            return None;
+        }
+        let num = sum_it - sum_i * sum_t / n;
+        let den_a = sum_ii - sum_i * sum_i / n;
+        let den_b = sum_tt - sum_t * sum_t / n;
+        Some(if den_a > 1e-6 && den_b > 1e-6 {
+            num / (den_a.sqrt() * den_b.sqrt())
+        } else {
+            0.0
+        })
+    }
+
+    /// 在 region 内滑动模板，返回最高分及其位置（模板左上角坐标）。
     fn match_score(region: &GrayImage, tpl: &ScaledTemplate) -> (f64, i32, i32) {
         let rw = region.width() as i32;
         let rh = region.height() as i32;
@@ -576,52 +625,14 @@ impl Vision {
         let mut best = -1.0f64;
         let mut best_x = 0;
         let mut best_y = 0;
-        let tr = region.as_raw();
-        let tt = tpl.gray.as_raw();
-        let mask = tpl.mask.as_deref();
         for y in 0..=(rh - th) {
             for x in 0..=(rw - tw) {
-                let mut n = 0.0;
-                let mut sum_i = 0.0;
-                let mut sum_t = 0.0;
-                let mut sum_ii = 0.0;
-                let mut sum_tt = 0.0;
-                let mut sum_it = 0.0;
-                for ty in 0..th {
-                    let rrow = ((y + ty) * rw + x) as usize;
-                    let trow = (ty * tw) as usize;
-                    for tx in 0..tw {
-                        let ti = trow + tx as usize;
-                        if let Some(m) = mask {
-                            if m[ti] == 0 {
-                                continue;
-                            }
-                        }
-                        let iv = tr[rrow + tx as usize] as f64;
-                        let tv = tt[ti] as f64;
-                        n += 1.0;
-                        sum_i += iv;
-                        sum_t += tv;
-                        sum_ii += iv * iv;
-                        sum_tt += tv * tv;
-                        sum_it += iv * tv;
+                if let Some(score) = Self::ncc_at(region, tpl, x, y) {
+                    if score > best {
+                        best = score;
+                        best_x = x;
+                        best_y = y;
                     }
-                }
-                if n < 4.0 {
-                    continue;
-                }
-                let num = sum_it - sum_i * sum_t / n;
-                let den_a = sum_ii - sum_i * sum_i / n;
-                let den_b = sum_tt - sum_t * sum_t / n;
-                let score = if den_a > 1e-6 && den_b > 1e-6 {
-                    num / (den_a.sqrt() * den_b.sqrt())
-                } else {
-                    0.0
-                };
-                if score > best {
-                    best = score;
-                    best_x = x;
-                    best_y = y;
                 }
             }
         }
@@ -639,16 +650,15 @@ impl Vision {
         let img = self.capture_region_abs(r.x, r.y, r.w, r.h)?;
         let gray = image::imageops::grayscale(&img);
         let raw = self.raw.get(name)?;
-        let (ms, hs, vs) = {
+        let (hs, vs) = {
             let m = self.metrics();
             if popup {
                 let ps = m.popup_scale();
-                (ps, ps, ps)
+                (ps, ps)
             } else {
-                (m.scale_h(), m.scale_h(), m.scale_y)
+                (m.scale_h(), m.scale_y)
             }
         };
-        let _ = ms;
         let tw = (raw.rgba.width() as f64 * hs).round().max(1.0) as u32;
         let th = (raw.rgba.height() as f64 * vs).round().max(1.0) as u32;
         let tpl = self.scaled_template(name, tw, th)?;
@@ -705,53 +715,15 @@ impl Vision {
                     continue;
                 }
                 let Some(tpl) = self.scaled_template(&name, tw as u32, th as u32) else { continue };
-                // scan positions and collect all above threshold
+                // 扫描所有位置，收集达到阈值的候选（每个数字可能出现在鱼饵数量的每一位上）
                 let rw = gray.width() as i32;
                 let rh = gray.height() as i32;
-                let tr = gray.as_raw();
-                let tt = tpl.gray.as_raw();
-                let mask = tpl.mask.as_deref();
                 for y in 0..=(rh - th) {
                     for x in 0..=(rw - tw) {
-                        let mut n = 0.0;
-                        let mut si = 0.0;
-                        let mut st = 0.0;
-                        let mut sii = 0.0;
-                        let mut stt = 0.0;
-                        let mut sit = 0.0;
-                        for ty in 0..th {
-                            let rrow = ((y + ty) * rw + x) as usize;
-                            let trow = (ty * tw) as usize;
-                            for tx in 0..tw {
-                                let ti = trow + tx as usize;
-                                if let Some(mm) = mask {
-                                    if mm[ti] == 0 {
-                                        continue;
-                                    }
-                                }
-                                let iv = tr[rrow + tx as usize] as f64;
-                                let tv = tt[ti] as f64;
-                                n += 1.0;
-                                si += iv;
-                                st += tv;
-                                sii += iv * iv;
-                                stt += tv * tv;
-                                sit += iv * tv;
+                        if let Some(score) = Self::ncc_at(&gray, &tpl, x, y) {
+                            if score >= threshold {
+                                cands.push(Cand { digit, x, score, width: tw, scale: *sc });
                             }
-                        }
-                        if n < 4.0 {
-                            continue;
-                        }
-                        let num = sit - si * st / n;
-                        let da = sii - si * si / n;
-                        let db = stt - st * st / n;
-                        let score = if da > 1e-6 && db > 1e-6 {
-                            num / (da.sqrt() * db.sqrt())
-                        } else {
-                            0.0
-                        };
-                        if score >= threshold {
-                            cands.push(Cand { digit, x, score, width: tw, scale: *sc });
                         }
                     }
                 }
@@ -915,7 +887,9 @@ pub fn save_debug_overlay(vision: &Vision) -> Option<PathBuf> {
     let _ = std::fs::create_dir_all(&dir);
     let ts = chrono_like_timestamp();
     let path = dir.join(format!("visual_debug_{ts}.png"));
-    let _ = img.save(&path);
+    if img.save(&path).is_err() {
+        return None;
+    }
     Some(path)
 }
 

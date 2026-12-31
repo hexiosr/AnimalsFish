@@ -1,62 +1,7 @@
 (() => {
   const $ = (id) => document.getElementById(id);
-  const QUALITY_LEVEL = {
-    标准: 1, 標準: 1,
-    非凡: 2,
-    稀有: 3, 稀少: 3,
-    史诗: 4, 史詩: 4,
-    传奇: 5, 傳奇: 5, 传说: 5, 傳說: 5,
-  };
-  const LOG_TIME_RE = /^(\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\])\s*(.*)$/s;
-
-  let invoke;
-  let listen;
-  let logs = [];
-  let pinned = false;
-
-  function call(cmd, args) {
-    return invoke(cmd, args || {});
-  }
-
-  function effectiveTheme(mode) {
-    if (mode === 'Dark') return 'dark';
-    if (mode === 'Light') return 'light';
-    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  }
-
-  function applyTheme(mode) {
-    document.documentElement.dataset.theme = effectiveTheme(mode || 'Light');
-  }
-
-  function splitLogLine(message) {
-    const raw = String(message ?? '');
-    const m = LOG_TIME_RE.exec(raw);
-    return m ? { time: m[1], text: m[2] } : { time: '', text: raw };
-  }
-
-  function catchQualityLevel(text) {
-    const qMatch = text.match(/品质[:：]\s*([^\s,，]+)/);
-    const quality = qMatch ? qMatch[1].trim() : '';
-    return QUALITY_LEVEL[quality] || 1;
-  }
-
-  function createLogNode(message) {
-    const { time, text } = splitLogLine(message);
-    const div = document.createElement('div');
-    let cls = 'log-line';
-    if (text.startsWith('钓到鱼:') || text.startsWith('钓到鱼：') || /^本轮第\d+条[:：]/.test(text)) {
-      cls += ` log-catch log-catch-q${catchQualityLevel(text)}`;
-    }
-    div.className = cls;
-    if (time) {
-      const span = document.createElement('span');
-      span.className = 'log-time';
-      span.textContent = time;
-      div.appendChild(span);
-    }
-    div.appendChild(document.createTextNode(text));
-    return div;
-  }
+  // 日志行的拆分、分类与 DOM 生成见 log-shared.js（与主窗口共用）。
+  const createLogNode = (message) => window.LogShared.createLogNode(message);
 
   function renderLogs() {
     const field = $('logField');
@@ -113,6 +58,15 @@
     try {
       const boot = await call('get_bootstrap');
       applyTheme(boot.config?.global_settings?.theme);
+      applyLanguage(boot.config?.global_settings?.language);
+      if (window.I18N?.setFishNames) {
+        const namePairs = {};
+        for (const f of boot.fish_catalog || []) {
+          if (f.name && f.name_en) namePairs[f.name] = f.name_en;
+          if (f.name_tw && f.name_en) namePairs[f.name_tw] = f.name_en;
+        }
+        window.I18N.setFishNames(namePairs);
+      }
       logs = Array.isArray(boot.logs) ? boot.logs.slice(-500) : [];
       renderLogs();
     } catch (e) {
@@ -128,7 +82,10 @@
         renderLogs();
       });
       await listen('config', (event) => {
+        const prevLang = window.I18N ? window.I18N.mode : '';
         applyTheme(event.payload?.global_settings?.theme);
+        applyLanguage(event.payload?.global_settings?.language);
+        if (window.I18N && window.I18N.mode !== prevLang) renderLogs();
       });
     } catch (e) {
       console.error('log window listen failed', e);

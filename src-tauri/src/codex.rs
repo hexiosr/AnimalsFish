@@ -138,6 +138,11 @@ impl<'a> CatalogIndex<'a> {
             if !tw.is_empty() {
                 alias_to_name.insert(tw.to_string(), fish.name.clone());
             }
+            let en = fish.name_en.trim();
+            if !en.is_empty() {
+                alias_to_name.insert(en.to_string(), fish.name.clone());
+                alias_to_name.insert(en.to_lowercase(), fish.name.clone());
+            }
             for alias in &fish.aliases {
                 let alias = alias.trim();
                 if !alias.is_empty() {
@@ -193,8 +198,7 @@ fn recorded_qualities_by_fish(
         entry.extend(normalize_qualities(list));
     }
     for list in map.values_mut() {
-        list.sort_by_key(|q| QUALITY_ORDER.iter().position(|x| *x == q).unwrap_or(99));
-        list.dedup();
+        *list = normalize_qualities(list);
     }
     (map, overridden)
 }
@@ -449,7 +453,7 @@ fn matches_search(fish: &FishCatalogEntry, search: &str) -> bool {
     if q.is_empty() {
         return true;
     }
-    let mut parts: Vec<&str> = vec![&fish.name, &fish.name_tw, &fish.rod_type];
+    let mut parts: Vec<&str> = vec![&fish.name, &fish.name_tw, &fish.name_en, &fish.rod_type];
     parts.extend(fish.aliases.iter().map(|s| s.as_str()));
     for group in &fish.locations {
         parts.extend(group.location.iter().map(|s| s.as_str()));

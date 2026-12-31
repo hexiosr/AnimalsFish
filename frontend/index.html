@@ -21,8 +21,13 @@
       <div class="titlebar-actions">
         <div class="titlebar-theme" id="titlebarTheme" role="group" aria-label="主题切换">
           <button class="titlebar-theme-btn" type="button" data-theme-mode="System" data-tip="主题：跟随系统">跟随系统</button>
-          <button class="titlebar-theme-btn" type="button" data-theme-mode="Light" data-tip="主题：亮色">亮色</button>
-          <button class="titlebar-theme-btn" type="button" data-theme-mode="Dark" data-tip="主题：暗黑">暗黑</button>
+          <button class="titlebar-theme-btn" type="button" data-theme-mode="Light" data-tip="主题：浅色">浅色</button>
+          <button class="titlebar-theme-btn" type="button" data-theme-mode="Dark" data-tip="主题：深色">深色</button>
+        </div>
+        <div class="titlebar-theme titlebar-lang" id="titlebarLang" role="group" aria-label="简繁切换">
+          <button class="titlebar-theme-btn" type="button" data-lang-mode="simplified" data-tip="界面语言：简体中文" data-i18n-skip>简体</button>
+          <button class="titlebar-theme-btn" type="button" data-lang-mode="traditional" data-tip="介面語言：繁體中文" data-i18n-skip>繁體</button>
+          <button class="titlebar-theme-btn" type="button" data-lang-mode="english" data-tip="Interface language: English" data-i18n-skip>EN</button>
         </div>
         <button class="titlebar-btn pin-btn" id="pinBtn" title="置顶窗口" aria-label="置顶窗口">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6l1 6 3 3v2h-5v6l-2 1-2-1v-6H5v-2l3-3 1-6z"/></svg>
@@ -252,6 +257,11 @@
       </div>
     </div>
   </div>
+  <script src="i18n-data.js"></script>
+  <script src="i18n-en.js"></script>
+  <script src="i18n-log-en.js"></script>
+  <script src="i18n.js"></script>
+  <script src="log-shared.js"></script>
   <script src="fish-forms.js"></script>
   <script src="fish-zoom.js"></script>
   <script src="app.js"></script>

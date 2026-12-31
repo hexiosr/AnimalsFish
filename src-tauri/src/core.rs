@@ -63,7 +63,8 @@ impl AppCore {
         })
     }
 
-    fn history_view(history: &CatchHistory) -> CatchHistoryView {
+    /// 生成发给前端的钓获记录快览（lib.rs 的图鉴命令也在用）。
+    pub fn history_view(history: &CatchHistory) -> CatchHistoryView {
         CatchHistoryView {
             today: local_date_key(),
             days: history.days.clone(),
