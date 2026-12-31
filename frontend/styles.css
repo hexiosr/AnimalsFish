@@ -3520,6 +3520,55 @@ html[data-theme="dark"] .toast.quality-tone.all { color: #fb923c; }
   color: var(--muted);
   white-space: pre-line;
   user-select: text;
+  /* 更新说明等长文本：限高并在弹窗内滚动，避免超出窗口显示不全 */
+  max-height: min(60vh, 430px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 10px;
+}
+
+/* 弹窗正文的自绘滚动条（浅色/深色通用，覆盖全局默认样式） */
+.modal-message::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.modal-message::-webkit-scrollbar-track {
+  margin: 4px 0;
+  border-radius: 999px;
+  background: rgba(100, 116, 139, 0.12);
+}
+.modal-message::-webkit-scrollbar-thumb {
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(96, 165, 250, 0.9), rgba(37, 99, 235, 0.82));
+}
+.modal-message::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, #60a5fa, #2563eb);
+}
+.modal-message::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* 更新弹窗：固定尺寸，标题与按钮固定，中间说明区域独立滚动 */
+.modal.update-modal {
+  width: 480px;
+  height: 460px;
+  max-width: calc(100vw - 48px);
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+}
+.modal.update-modal .modal-message {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  margin-bottom: 12px;
+}
+.modal.update-modal .modal-actions {
+  flex-shrink: 0;
+  margin-top: 0;
 }
 
 .modal-message:empty,

@@ -668,10 +668,12 @@ function openSwitchKeyDropdown() {
 }
 
 // ---------- modal ----------
-function openModal({ title, message = '', input = undefined, placeholder = '', confirmText = '确定', danger = false, titleClass = '', dismissible = true }) {
+function openModal({ title, message = '', input = undefined, placeholder = '', confirmText = '确定', danger = false, titleClass = '', panelClass = '', dismissible = true }) {
   return new Promise((resolve) => {
     ui.modalResolve = resolve;
     ui.modalDismissible = dismissible;
+    const panel = $('modal');
+    if (panel) panel.className = `glass modal${panelClass ? ` ${panelClass}` : ''}`;
     const titleEl = $('modalTitle');
     titleEl.textContent = title;
     titleEl.className = titleClass;
@@ -2430,29 +2432,40 @@ function renderUpdateIndicator() {
   }
 }
 
+// 把 Release 的 Markdown 说明整理成可在弹窗中显示的纯文本：保留全部条目，不再截断行数或字数。
+function formatReleaseNotes(notes) {
+  const out = [];
+  for (const raw of String(notes || '').replace(/\r/g, '').split('\n')) {
+    let line = raw.trim();
+    if (!line) continue;
+    let heading = false;
+    const h = line.match(/^#{1,6}\s+(.*)$/);
+    if (h) { heading = true; line = h[1].trim(); }
+    line = line
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/^[-*•]\s+/, '')
+      .trim();
+    if (!line) continue;
+    out.push(heading ? `【${line}】` : `• ${line}`);
+  }
+  return out.join('\n');
+}
+
 async function promptUpdate(info) {
   if (!info?.has_update) return false;
   if (!info.download_url) {
     toast('该版本暂未提供可下载的 exe 文件', 'error', 2600);
     return false;
   }
-  const rawNoteLines = String(info.notes || '')
-    .replace(/\r/g, '')
-    .split('\n')
-    .map((line) => line.replace(/^[-*•]\s*/, '').trim())
-    .filter(Boolean)
-    .slice(0, 8);
+  const notesText = formatReleaseNotes(info.notes);
   const messageLines = [`当前版本：v${info.current_version}`];
-  if (rawNoteLines.length) {
-    messageLines.push('', '更新内容：');
-    for (const line of rawNoteLines) {
-      messageLines.push(`• ${line.length > 120 ? `${line.slice(0, 120)}…` : line}`);
-    }
-  }
+  if (notesText) messageLines.push('', '更新内容：', notesText);
   messageLines.push('', '是否下载并自动更新？');
   const ok = await openModal({
     title: `发现新版本 v${info.latest_version}`,
     titleClass: 'update-modal-title',
+    panelClass: 'update-modal',
     message: messageLines.join('\n'),
     confirmText: '下载并更新',
     dismissible: false,

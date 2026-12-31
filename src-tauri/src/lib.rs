@@ -517,9 +517,7 @@ fn check_update() -> Result<UpdateInfo, String> {
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .trim()
-                .chars()
-                .take(1200)
-                .collect::<String>();
+                .to_string();
             if let Some(url) = value.get("html_url").and_then(|v| v.as_str()) {
                 if !url.is_empty() {
                     html_url = url.to_string();
@@ -531,9 +529,6 @@ fn check_update() -> Result<UpdateInfo, String> {
         if let Ok(atom_notes) = fetch_atom_release_notes(&latest_version) {
             notes = atom_notes;
         }
-    }
-    if notes.chars().count() > 1200 {
-        notes = notes.chars().take(1200).collect();
     }
     Ok(UpdateInfo {
         current_version,
