@@ -17,7 +17,6 @@
  * 需要固定显示原文（例如“简体”按钮本身）的元素加 data-i18n-skip，其子树不会被转换。
  */
 (() => {
-  const LANG_KEY = 'animalsfish.lang';
   const MODES = ['simplified', 'traditional', 'english'];
   const ATTRS = ['title', 'alt', 'placeholder', 'aria-label', 'data-tip'];
   const SKIP_SELECTOR = '[data-i18n-skip], script, style';
@@ -235,13 +234,9 @@
   }
 
   // ---- state ----
+  // 初始固定为简体，实际语言只由后端配置（global_settings.language）在启动时通过 setMode 应用；
+  // 不再读写 localStorage，避免残留缓存覆盖默认语言或与配置文件不一致。
   let mode = 'simplified';
-  try {
-    const cached = localStorage.getItem(LANG_KEY);
-    if (MODES.includes(cached)) mode = cached;
-  } catch (e) {
-    /* localStorage 不可用时忽略 */
-  }
 
   // 记录原文，切回简体时还原；也用来避免把已转换的文本再次转换。
   const textSource = new WeakMap(); // Text -> { src, out }
@@ -354,11 +349,6 @@
     const changed = normalized !== mode;
     mode = normalized;
     applyDocumentFlags();
-    try {
-      localStorage.setItem(LANG_KEY, mode);
-    } catch (e) {
-      /* ignore */
-    }
     if (mode === 'simplified') {
       observer?.disconnect();
       observer = null;
