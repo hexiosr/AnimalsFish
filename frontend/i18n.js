@@ -46,6 +46,9 @@
   // 短语表：按最大正向匹配，先查词组，未命中再查单字。
   const charMap = parseChars(raw.chars);
   const phraseMap = parsePhrases(raw.phrases);
+  // 台湾正体以「岩」为标准字，zhconv 把它映射成异体「巖」；这里改回「岩」，
+  // 避免官方繁体鱼名「擬岩魚」「熔岩魚」被二次转换写成异体。
+  charMap.set('岩', '岩');
   // 反向表（繁 -> 简），用于把用户输入的繁体搜索词转回简体去匹配数据。
   const reverseCharMap = parseChars(raw.rchars);
   const reversePhraseMap = parsePhrases(raw.rphrases);

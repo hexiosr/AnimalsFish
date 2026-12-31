@@ -87,6 +87,10 @@ function escapeHtml(v) {
 function toast(message, type = 'success', duration = 2400, extraClass = '') {
   const stack = $('toastStack');
   if (!stack) return;
+  // 品质解锁提示同一时间只保留最新一条：连续点品质圆点时替换上一条，不再层层堆叠盖住弹窗。
+  if (extraClass.includes('quality-tone')) {
+    stack.querySelectorAll('.toast.quality-tone').forEach((old) => old.remove());
+  }
   const el = document.createElement('div');
   el.className = `toast ${type}${extraClass ? ` ${extraClass}` : ''}`;
   el.textContent = message;
@@ -191,13 +195,18 @@ function applyLanguage(mode) {
   return changed;
 }
 
-// 图鉴里展示的鱼名：繁体优先用 fish.json 的 name_tw，英文用官方 name_en（缺失时再走转换/兜底）。
+// 图鉴里展示的鱼名：简体直接用 name，繁体用 fish.json 的 name_tw（个别仍含简体字时再转一次兜底），
+// 英文用官方 name_en（缺失时回落到 name）。简体模式绝不能走简->繁转换。
 function fishDisplayName(fish) {
   if (!fish) return '';
   const i18n = window.I18N;
   if (i18n?.isEnglish()) return fish.name_en && String(fish.name_en).trim() ? String(fish.name_en).trim() : String(fish.name || '');
-  const base = i18n?.isTraditional() && fish.name_tw && String(fish.name_tw).trim() ? String(fish.name_tw).trim() : fish.name;
-  return i18n ? i18n.convert(base) : base;
+  if (i18n?.isTraditional()) {
+    // name_tw 已是官方繁体名，直接用；只有缺 name_tw 的旧数据才退回到把简体名转繁体。
+    const tw = fish.name_tw && String(fish.name_tw).trim() ? String(fish.name_tw).trim() : '';
+    return tw || i18n.convert(String(fish.name || ''));
+  }
+  return String(fish.name || '');
 }
 
 function fishDisplayNameByKey(fishName) {
@@ -492,9 +501,6 @@ function renderGlobal() {
     }
     beginKeyCapture('hotkey');
   });
-  $('keyboardSwitch').dataset.tip = keyboardOn
-    ? '已开启：键盘快捷键可用'
-    : '已关闭：键盘快捷键不触发';
   $('keyboardSwitch').addEventListener('click', () => {
     const next = state.config.global_settings.enable_keyboard === false;
     if (!next && ui.captureTarget === 'hotkey') endCaptureUi();
@@ -951,6 +957,19 @@ const QUALITY_NAMES = ['标准', '非凡', '稀有', '史诗', '传奇'];
 function qualityToast(message, quality) {
   const qi = QUALITY_NAMES.indexOf(quality);
   toast(message, 'success', 1600, qi >= 0 ? `quality-tone q${qi}` : '');
+}
+
+// 品质解锁 / 取消提示：英文直接拼完整句子（避免词典碎片拼接出现 "Unlocked X Uncommon" 这类生硬语序）。
+function qualityUnlockMessage(fishName, quality, unlocked, all = false) {
+  const label = fishDisplayNameByKey(fishName);
+  const i18n = window.I18N;
+  if (i18n?.isEnglish()) {
+    if (all) return unlocked ? `Unlocked all qualities: ${label}` : `Locked all qualities: ${label}`;
+    const q = i18n.toEnglish(quality) || quality;
+    return unlocked ? `Unlocked ${q} quality: ${label}` : `Locked ${q} quality: ${label}`;
+  }
+  if (all) return unlocked ? `已解锁「${label}」全部品质` : `已取消「${label}」全部品质`;
+  return unlocked ? `已解锁「${label}」${quality}品质` : `已取消「${label}」${quality}品质`;
 }
 const WEATHER_SVGS = {
   晴天: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3.8"/><path d="M12 2.8v2M12 19.2v2M4.7 4.7l1.4 1.4M17.9 17.9l1.4 1.4M2.8 12h2M19.2 12h2M4.7 19.3l1.4-1.4M17.9 6.1l1.4-1.4"/></svg>`,
@@ -1490,7 +1509,7 @@ async function toggleCodexModalQuality(quality) {
   try {
     const result = await call('toggle_fish_quality', { fishName, quality });
     applyCatchHistory(result.history);
-    qualityToast(result.unlocked ? `已解锁「${fishDisplayNameByKey(fishName)}」${quality}品质` : `已取消「${fishDisplayNameByKey(fishName)}」${quality}品质`, quality);
+    qualityToast(qualityUnlockMessage(fishName, quality, result.unlocked), quality);
   } catch (e) {
     toast(`保存品质失败：${errMsg(e)}`, 'error');
   }
@@ -1505,7 +1524,7 @@ async function toggleCardQuality(fishName, quality) {
       if (qi >= 0) state.codexModalForm = qi;
     }
     applyCatchHistory(result.history);
-    qualityToast(result.unlocked ? `已解锁「${fishDisplayNameByKey(fishName)}」${quality}品质` : `已取消「${fishDisplayNameByKey(fishName)}」${quality}品质`, quality);
+    qualityToast(qualityUnlockMessage(fishName, quality, result.unlocked), quality);
   } catch (e) {
     toast(`保存品质失败：${errMsg(e)}`, 'error');
   }
@@ -1520,7 +1539,7 @@ async function toggleAllCodexModalQualities() {
   try {
     const result = await call('toggle_all_fish_qualities', { fishName });
     applyCatchHistory(result.history);
-    toast(result.unlocked ? `已解锁「${fishDisplayNameByKey(fishName)}」全部品质` : `已取消「${fishDisplayNameByKey(fishName)}」全部品质`, 'success', 1600, 'quality-tone all');
+    toast(qualityUnlockMessage(fishName, '', result.unlocked, true), 'success', 1600, 'quality-tone all');
   } catch (e) {
     toast(`保存品质失败：${errMsg(e)}`, 'error');
   }
