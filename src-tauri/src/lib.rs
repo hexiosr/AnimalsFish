@@ -1201,13 +1201,6 @@ pub fn run() {
             let resource_dir = app.path().resource_dir().ok();
             let core = AppCore::new(app.handle().clone(), resource_dir);
             app.manage(core.clone());
-            core.log("正在检测游戏窗口...");
-            let m = core.vision.refresh_window();
-            if m.hwnd != 0 {
-                core.log(format!("游戏窗口: {}x{}", m.width, m.height));
-            } else {
-                core.log("未找到游戏窗口，请先打开游戏窗口再启动自动化。");
-            }
             // apply saved always-on-top and start hooks / background threads
             if let Some(win) = app.get_webview_window("main") {
                 let top = core.config.lock().unwrap().global_settings.always_on_top;

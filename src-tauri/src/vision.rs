@@ -292,14 +292,12 @@ impl Vision {
                 }
             }
         }
-        let vision = Self {
+        Self {
             metrics: Mutex::new(WindowMetrics::default()),
             raw,
             scaled: Mutex::new(HashMap::new()),
             resource_root: root,
-        };
-        vision.refresh_window();
-        vision
+        }
     }
 
     pub fn refresh_window(&self) -> WindowMetrics {
