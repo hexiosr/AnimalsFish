@@ -482,7 +482,7 @@ function closeMapModal() {
   $('mapBackdrop')?.classList.add('hidden');
 }
 
-function openModal({ title, message = '', input = undefined, placeholder = '', confirmText = '确定', danger = false, titleClass = '', panelClass = '', dismissible = true }) {
+function openModal({ title, message = '', html = undefined, input = undefined, placeholder = '', confirmText = '确定', danger = false, titleClass = '', panelClass = '', dismissible = true }) {
   return new Promise((resolve) => {
     ui.modalResolve = resolve;
     ui.modalDismissible = dismissible;
@@ -492,8 +492,14 @@ function openModal({ title, message = '', input = undefined, placeholder = '', c
     titleEl.textContent = title;
     titleEl.className = titleClass;
     const msg = $('modalMessage');
-    msg.textContent = message;
-    msg.classList.toggle('hidden', !message);
+    if (html !== undefined) {
+      msg.innerHTML = html;
+      msg.classList.add('modal-message-rich');
+    } else {
+      msg.textContent = message;
+      msg.classList.remove('modal-message-rich');
+    }
+    msg.classList.toggle('hidden', html === undefined && !message);
     const inputEl = $('modalInput');
     if (input === undefined) {
       inputEl.classList.add('hidden');

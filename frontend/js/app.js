@@ -733,24 +733,84 @@ function renderUpdateIndicator() {
   }
 }
 
-// 把 Release 的 Markdown 说明整理成可在弹窗中显示的纯文本：保留全部条目，不再截断行数或字数。
-function formatReleaseNotes(notes) {
+function renderReleaseInline(text) {
+  return escapeHtml(text)
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+}
+
+// 把 Release 的 Markdown 说明整理成有层级的结构化内容：章节标题、分组说明和条目。
+function renderReleaseNotesHtml(notes) {
   const out = [];
+  let sectionOpen = false;
+  let listTag = '';
+  const closeList = () => {
+    if (listTag) {
+      out.push(`</${listTag}>`);
+      listTag = '';
+    }
+  };
+  const closeSection = () => {
+    closeList();
+    if (sectionOpen) {
+      out.push('</section>');
+      sectionOpen = false;
+    }
+  };
+  const ensureSection = () => {
+    if (!sectionOpen) {
+      out.push('<section class="release-section">');
+      sectionOpen = true;
+    }
+  };
   for (const raw of String(notes || '').replace(/\r/g, '').split('\n')) {
-    let line = raw.trim();
-    if (!line) continue;
-    let heading = false;
-    const h = line.match(/^#{1,6}\s+(.*)$/);
-    if (h) { heading = true; line = h[1].trim(); }
-    line = line
-      .replace(/`([^`]+)`/g, '$1')
-      .replace(/\*\*([^*]+)\*\*/g, '$1')
-      .replace(/^[-*•]\s+/, '')
-      .trim();
-    if (!line) continue;
-    out.push(heading ? `【${line}】` : `• ${line}`);
+    const line = raw.trim();
+    if (!line) {
+      closeList();
+      continue;
+    }
+    const heading = line.match(/^(#{1,6})\s+(.*)$/);
+    if (heading) {
+      closeSection();
+      const level = heading[1].length;
+      const text = renderReleaseInline(heading[2].trim());
+      if (level <= 2) {
+        out.push(`<div class="release-notes-kicker"><span>${text}</span></div>`);
+      } else {
+        out.push(`<section class="release-section"><h4 class="release-section-title">${text}</h4>`);
+        sectionOpen = true;
+      }
+      continue;
+    }
+    const bullet = raw.match(/^(\s*)[-*+]\s+(.*)$/);
+    if (bullet) {
+      ensureSection();
+      if (listTag !== 'ul') {
+        closeList();
+        out.push('<ul class="release-list">');
+        listTag = 'ul';
+      }
+      const depth = Math.min(2, Math.floor(bullet[1].replace(/\t/g, '  ').length / 2));
+      out.push(`<li class="release-item${depth ? ` depth-${depth}` : ''}">${renderReleaseInline(bullet[2].trim())}</li>`);
+      continue;
+    }
+    const numbered = raw.match(/^(\s*)\d+[.)]\s+(.*)$/);
+    if (numbered) {
+      ensureSection();
+      if (listTag !== 'ol') {
+        closeList();
+        out.push('<ol class="release-list release-list-numbered">');
+        listTag = 'ol';
+      }
+      const depth = Math.min(2, Math.floor(numbered[1].replace(/\t/g, '  ').length / 2));
+      out.push(`<li class="release-item${depth ? ` depth-${depth}` : ''}">${renderReleaseInline(numbered[2].trim())}</li>`);
+      continue;
+    }
+    closeList();
+    out.push(`<p class="release-paragraph">${renderReleaseInline(line)}</p>`);
   }
-  return out.join('\n');
+  closeSection();
+  return out.join('');
 }
 
 async function promptUpdate(info) {
@@ -759,15 +819,19 @@ async function promptUpdate(info) {
     toast('该版本暂未提供可下载的 exe 文件', 'error', 2600);
     return false;
   }
-  const notesText = formatReleaseNotes(info.notes);
-  const messageLines = [`当前版本：v${info.current_version}`];
-  if (notesText) messageLines.push('', '更新内容：', notesText);
-  messageLines.push('', '是否下载并自动更新？');
+  const notesHtml = renderReleaseNotesHtml(info.notes);
+  const parts = [
+    `<div class="update-meta"><span>当前版本：</span><strong>v${escapeHtml(info.current_version)}</strong></div>`,
+  ];
+  if (notesHtml) {
+    parts.push(`<div class="update-notes-label"><span>更新内容：</span></div><div class="release-notes">${notesHtml}</div>`);
+  }
+  parts.push('<p class="update-question">是否下载并自动更新？</p>');
   const ok = await openModal({
     title: `发现新版本 v${info.latest_version}`,
     titleClass: 'update-modal-title',
     panelClass: 'update-modal',
-    message: messageLines.join('\n'),
+    html: parts.join(''),
     confirmText: '下载并更新',
     dismissible: false,
   });
