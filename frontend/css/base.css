@@ -1,0 +1,646 @@
+/* AnimalsFish 界面样式 —— 按 Material Design 3（Material You）规范重做
+ *
+ * 结构：
+ *   1. 字体与设计令牌（颜色角色 / 形状 / 排版 / 海平面 / 状态层 / 动效）
+ *   2. 基础重置与工具类
+ *   3. 顶部应用栏（标题、导航标签、分段按钮、图标按钮）
+ *   4. 工具条（预设 / 快捷键 / 开关 / 状态）
+ *   5. 内容区：卡片、设置项、步进器、按钮、滑块
+ *   6. 运行日志
+ *   7. 图鉴：页头、工具栏、搜索条、日历、筛选、卡片网格、详情弹窗
+ *   8. 浮层：菜单、提示、Snackbar、更新进度、对话框
+ *   9. 独立日志窗口
+ *
+ * 颜色全部走下方令牌，浅色 / 深色只覆盖令牌值，不写死具体色值。
+ * 组件尺寸沿用原布局（窗口 1180×760 内不滚动），只改视觉规范。
+ */
+
+@font-face {
+  font-family: "Noto Sans SC";
+  src: url("../assets/fonts/NotoSansSC-subset.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ============================================================
+   1. 设计令牌
+   ============================================================ */
+:root {
+  color-scheme: light;
+
+  /* ---- 颜色角色（浅色） ---- */
+  --md-primary: #2563eb;
+  --md-on-primary: #ffffff;
+  --md-primary-container: #d3e3fd;
+  --md-on-primary-container: #041e49;
+  --md-secondary: #565e71;
+  --md-on-secondary: #ffffff;
+  --md-secondary-container: #dae2f9;
+  --md-on-secondary-container: #131c2b;
+  --md-tertiary: #6b5778;
+  --md-on-tertiary: #ffffff;
+  --md-tertiary-container: #f2daff;
+  --md-on-tertiary-container: #251431;
+  --md-error: #dc2626;
+  --md-on-error: #ffffff;
+  --md-error-container: #ffdad6;
+  --md-on-error-container: #410002;
+  --md-success: #1b6b3a;
+  --md-success-container: #c5efd3;
+  --md-on-success-container: #00301a;
+  --md-warning: #7a5900;
+  --md-warning-container: #ffe2a9;
+  --md-on-warning-container: #2b1d00;
+
+  --md-surface: #faf9fd;
+  --md-on-surface: #111827;
+  --md-surface-variant: #e1e2ec;
+  --md-on-surface-variant: #6b7280;
+  --md-outline: #74777f;
+  --md-outline-variant: #c4c6d0;
+  --md-surface-dim: #dad9e0;
+  --md-surface-container-lowest: #ffffff;
+  --md-surface-container-low: #f3f3fa;
+  --md-surface-container: #ededf4;
+  --md-surface-container-high: #e7e7ee;
+  --md-surface-container-highest: #e1e1e9;
+  --md-inverse-surface: #2f3036;
+  --md-inverse-on-surface: #f1f0f7;
+  --md-inverse-primary: #aac7ff;
+  --md-scrim: #000000;
+
+  /* 语义化的面板层级（组件用这些，不直接引用 container 编号） */
+  --md-panel: var(--md-surface-container-low);   /* 卡片 / 工具条 */
+  --md-panel-2: #ffffff;                          /* 卡片内部的条目、日志区、搜索框 */
+  --md-dialog: #ffffff;
+  --md-menu: #ffffff;
+
+  /* ---- 毛玻璃材质令牌（浅色） ---- */
+  --text: #111827;
+  --text-strong: #0b1220;
+  --muted: #6b7280;
+  --blue: #2563eb;
+  --blue-light: #3b82f6;
+  --teal: #14b8a6;
+  --titlebar-text: #0f172a;
+  --titlebar-hover: rgba(255, 255, 255, 0.34);
+  --hover-bg: rgba(255, 255, 255, 0.46);
+  --app-bg: linear-gradient(118deg, #cfd9ec 0%, #dcd6ea 28%, #e6e0ea 50%, #e6d5de 78%, #d2e1e8 100%);
+  --glass-bg: rgba(255, 255, 255, 0.40);
+  --glass-border: rgba(255, 255, 255, 0.66);
+  --glass-shadow: 0 10px 30px rgba(70, 84, 130, 0.15), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  --card-bg: linear-gradient(148deg, rgba(255, 255, 255, 0.60), rgba(255, 255, 255, 0.34));
+  --card-border: rgba(255, 255, 255, 0.62);
+  --card-shadow: 0 10px 28px rgba(70, 84, 130, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.80);
+  --item-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.66), rgba(255, 255, 255, 0.38));
+  --item-border: rgba(255, 255, 255, 0.68);
+  --item-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 1px 2px rgba(70, 80, 140, 0.05);
+  --item-hover-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.50));
+  --pill-bg: rgba(255, 255, 255, 0.56);
+  --pill-bg-strong: rgba(255, 255, 255, 0.78);
+  --pill-border: rgba(255, 255, 255, 0.78);
+  --pill-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.80), 0 2px 6px rgba(70, 70, 130, 0.08);
+  --segment-bg: rgba(255, 255, 255, 0.30);
+  --segment-active: linear-gradient(180deg, #f8fafd, #eaf0f8);
+  --segment-active-shadow: 0 2px 7px rgba(60, 80, 140, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --switch-off: rgba(148, 163, 184, 0.34);
+  --switch-on: linear-gradient(180deg, #4f90f8, #2563eb);
+  --log-bg: rgba(255, 255, 255, 0.44);
+  --log-border: rgba(255, 255, 255, 0.66);
+  --tooltip-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.82), rgba(245, 249, 255, 0.66));
+  --tooltip-border: rgba(255, 255, 255, 0.9);
+  --dropdown-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.82), rgba(242, 247, 255, 0.68));
+  --dropdown-border: rgba(255, 255, 255, 0.9);
+  --modal-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.88), rgba(244, 248, 255, 0.74));
+  --modal-border: rgba(255, 255, 255, 0.92);
+  --toast-bg: rgba(255, 255, 255, 0.82);
+  --select-pop-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.985), rgba(244, 249, 255, 0.97));
+
+  /* ---- 品质色（标准 / 非凡 / 稀有 / 史诗 / 传奇） ---- */
+  --q0: #6b7280;
+  --q1: #1b8a4b;
+  --q2: #0b57d0;
+  --q3: #7a3fd1;
+  --q4: #b26a00;
+  /* ---- 稀有度色（图鉴档位 1-6） ---- */
+  --r1: #2e7d32;
+  --r2: #1565c0;
+  --r3: #6a3fc0;
+  --r4: #c2571a;
+  --r5: #c2185b;
+  --r6: #9a6b00;
+
+  /* ---- 形状（圆角） ---- */
+  --md-shape-xs: 4px;
+  --md-shape-sm: 8px;
+  --md-shape-md: 12px;
+  --md-shape-lg: 16px;
+  --md-shape-xl: 28px;
+  --md-shape-full: 999px;
+
+  /* ---- 排版 ---- */
+  --md-font: "Noto Sans SC", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  --md-font-mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+  /* 桌面端信息密集，字号取 M3 字阶的紧凑档 */
+  --md-title-large: 600 15px/22px var(--md-font);
+  --md-title-medium: 600 13.5px/20px var(--md-font);
+  --md-title-small: 600 12.5px/18px var(--md-font);
+  --md-body-medium: 400 12.5px/18px var(--md-font);
+  --md-body-small: 400 11.5px/16px var(--md-font);
+  --md-label-large: 600 12.5px/18px var(--md-font);
+  --md-label-medium: 600 11.5px/16px var(--md-font);
+  --md-label-small: 600 10.5px/14px var(--md-font);
+
+  /* ---- 海平面（只在浮层与悬停时使用，卡片靠色调分层） ---- */
+  --md-elevation-1: 0 1px 2px rgba(20, 24, 40, 0.10), 0 1px 3px rgba(20, 24, 40, 0.08);
+  --md-elevation-2: 0 2px 6px rgba(20, 24, 40, 0.14), 0 1px 2px rgba(20, 24, 40, 0.08);
+  --md-elevation-3: 0 8px 22px rgba(20, 24, 40, 0.18), 0 2px 6px rgba(20, 24, 40, 0.10);
+
+  /* ---- 动效 ---- */
+  --md-ease: cubic-bezier(0.2, 0, 0, 1);
+  --md-dur: 0.18s;
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+
+  --md-primary: #7db3ff;
+  --md-on-primary: #0a305f;
+  --md-primary-container: #284777;
+  --md-on-primary-container: #d3e3fd;
+  --md-secondary: #bec6dc;
+  --md-on-secondary: #283141;
+  --md-secondary-container: #3e4759;
+  --md-on-secondary-container: #dae2f9;
+  --md-tertiary: #ddbce9;
+  --md-on-tertiary: #3b2948;
+  --md-tertiary-container: #523f5f;
+  --md-on-tertiary-container: #f2daff;
+  --md-error: #f87171;
+  --md-on-error: #690005;
+  --md-error-container: #93000a;
+  --md-on-error-container: #ffdad6;
+  --md-success: #86d9a4;
+  --md-success-container: #1d4f31;
+  --md-on-success-container: #b9f3ce;
+  --md-warning: #f5c34a;
+  --md-warning-container: #5a4210;
+  --md-on-warning-container: #ffdfa0;
+
+  --md-surface: #111318;
+  --md-on-surface: #e6ecf9;
+  --md-surface-variant: #44474f;
+  --md-on-surface-variant: #98a6bd;
+  --md-outline: #8e9099;
+  --md-outline-variant: #44474f;
+  --md-surface-dim: #111318;
+  --md-surface-container-lowest: #0d0f14;
+  --md-surface-container-low: #1a1b20;
+  --md-surface-container: #1e2024;
+  --md-surface-container-high: #282a2f;
+  --md-surface-container-highest: #33353a;
+  --md-inverse-surface: #e3e2e7;
+  --md-inverse-on-surface: #2f3036;
+  --md-inverse-primary: #0b57d0;
+
+  --md-panel: #1e2024;
+  --md-panel-2: #282a2f;
+  --md-dialog: #2a2c32;
+  --md-menu: #2c2e34;
+
+  /* ---- 毛玻璃材质令牌（深色） ---- */
+  --text: #e6ecf9;
+  --text-strong: #f5f8ff;
+  --muted: #98a6bd;
+  --blue: #4f90f8;
+  --blue-light: #60a5fa;
+  --teal: #2dd4bf;
+  --titlebar-text: #dfe8fb;
+  --titlebar-hover: rgba(255, 255, 255, 0.12);
+  --hover-bg: rgba(255, 255, 255, 0.10);
+  --app-bg: linear-gradient(118deg, #0b1222 0%, #121731 28%, #18142e 52%, #1a1228 78%, #0c1a2a 100%);
+  --glass-bg: rgba(17, 24, 41, 0.56);
+  --glass-border: rgba(255, 255, 255, 0.14);
+  --glass-shadow: 0 12px 34px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  --card-bg: linear-gradient(148deg, rgba(27, 37, 61, 0.64), rgba(14, 20, 36, 0.48));
+  --card-border: rgba(255, 255, 255, 0.13);
+  --card-shadow: 0 12px 34px rgba(0, 0, 0, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  --item-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.095), rgba(255, 255, 255, 0.035));
+  --item-border: rgba(255, 255, 255, 0.115);
+  --item-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 1px 2px rgba(0, 0, 0, 0.14);
+  --item-hover-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.06));
+  --pill-bg: rgba(255, 255, 255, 0.085);
+  --pill-bg-strong: rgba(255, 255, 255, 0.16);
+  --pill-border: rgba(255, 255, 255, 0.16);
+  --pill-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 2px 6px rgba(0, 0, 0, 0.18);
+  --segment-bg: rgba(255, 255, 255, 0.06);
+  --segment-active: linear-gradient(180deg, rgba(96, 130, 205, 0.55), rgba(54, 82, 143, 0.45));
+  --segment-active-shadow: 0 2px 8px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  --switch-off: rgba(148, 163, 184, 0.26);
+  --switch-on: linear-gradient(180deg, #4f90f8, #2563eb);
+  --log-bg: rgba(8, 13, 24, 0.46);
+  --log-border: rgba(255, 255, 255, 0.11);
+  --tooltip-bg: linear-gradient(155deg, rgba(41, 54, 82, 0.92), rgba(24, 33, 54, 0.86));
+  --tooltip-border: rgba(255, 255, 255, 0.18);
+  --dropdown-bg: linear-gradient(160deg, rgba(38, 51, 80, 0.90), rgba(21, 29, 49, 0.86));
+  --dropdown-border: rgba(255, 255, 255, 0.18);
+  --modal-bg: linear-gradient(155deg, rgba(36, 48, 76, 0.96), rgba(20, 28, 47, 0.94));
+  --modal-border: rgba(255, 255, 255, 0.18);
+  --toast-bg: rgba(28, 39, 62, 0.92);
+  --select-pop-bg: linear-gradient(165deg, #252832, #191b22);
+
+  --q0: #c3cad6;
+  --q1: #7ed9a1;
+  --q2: #aac7ff;
+  --q3: #d9bcff;
+  --q4: #ffc06e;
+  --r1: #7fd99a;
+  --r2: #9dc4ff;
+  --r3: #c9aeff;
+  --r4: #ffb07a;
+  --r5: #ff9cc0;
+  --r6: #f2cf6b;
+
+  --md-elevation-1: 0 1px 3px rgba(0, 0, 0, 0.45);
+  --md-elevation-2: 0 2px 8px rgba(0, 0, 0, 0.50);
+  --md-elevation-3: 0 10px 26px rgba(0, 0, 0, 0.58);
+}
+
+/* ============================================================
+   2. 基础
+   ============================================================ */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  font: var(--md-body-medium);
+  background: #d5deed;
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  user-select: none;
+  cursor: default;
+}
+
+button,
+input {
+  font-family: inherit;
+  color: inherit;
+}
+
+button {
+  outline: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2px solid var(--md-primary);
+  outline-offset: 2px;
+}
+
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* 状态层：所有可交互控件统一用 currentColor 的 8% / 12% 叠加 */
+.icon-btn,
+.titlebar-btn,
+.titlebar-tab,
+.titlebar-theme-btn,
+.log-win-btn,
+.codex-tool-btn,
+.codex-date-btn,
+.calendar-nav,
+.calendar-year-btn,
+.calendar-year-cell,
+.calendar-day,
+.calendar-foot-btn,
+.step-btn,
+.filter-chip,
+.filter-foot-btn,
+.dropdown-item,
+.modal-close,
+.modal-form-nav,
+.modal-quality-all,
+.update-progress-cancel,
+.github-link,
+.footer-update-btn,
+.fish-q-dot,
+.modal-q-dot {
+  transition: background-color var(--md-dur) var(--md-ease), color var(--md-dur) var(--md-ease),
+    box-shadow var(--md-dur) var(--md-ease), transform 0.12s var(--md-ease), opacity var(--md-dur) var(--md-ease);
+}
+
+.icon-btn:hover,
+.titlebar-btn:hover,
+.titlebar-tab:hover,
+.titlebar-theme-btn:hover,
+.log-win-btn:hover,
+.codex-tool-btn:hover,
+.codex-date-btn:hover,
+.calendar-nav:hover,
+.calendar-year-btn:hover,
+.calendar-year-cell:hover,
+.calendar-day:hover,
+.calendar-foot-btn:hover,
+.step-btn:hover,
+.filter-chip:hover,
+.filter-foot-btn:hover,
+.dropdown-item:hover,
+.modal-close:hover,
+.modal-form-nav:hover,
+.modal-quality-all:hover,
+.update-progress-cancel:hover,
+.github-link:hover,
+.footer-update-btn:hover {
+  background-image: linear-gradient(
+    color-mix(in srgb, currentColor 8%, transparent),
+    color-mix(in srgb, currentColor 8%, transparent)
+  );
+}
+
+.icon-btn:active,
+.titlebar-btn:active,
+.codex-tool-btn:active,
+.codex-date-btn:active,
+.calendar-nav:active,
+.filter-chip:active,
+.step-btn:active {
+  background-image: linear-gradient(
+    color-mix(in srgb, currentColor 12%, transparent),
+    color-mix(in srgb, currentColor 12%, transparent)
+  );
+}
+
+/* 滚动条：细、圆角、低对比 */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--md-on-surface) 22%, transparent);
+  border: 3px solid transparent;
+  border-radius: var(--md-shape-full);
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--md-on-surface) 38%, transparent);
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* ============================================================
+   3. 应用外壳与顶部应用栏
+   ============================================================ */
+.app {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--app-bg);
+  color: var(--text);
+}
+
+/* 背景柔和色斑（决定毛玻璃透出来的底色） */
+.aurora {
+  position: absolute;
+  z-index: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  filter: blur(80px);
+  opacity: 0.62;
+}
+
+.aurora-a {
+  width: 640px;
+  height: 560px;
+  left: -140px;
+  top: -190px;
+  background: radial-gradient(circle, rgba(150, 160, 235, 0.58), transparent 66%);
+}
+
+.aurora-b {
+  width: 720px;
+  height: 620px;
+  left: -90px;
+  bottom: -300px;
+  background: radial-gradient(circle, rgba(80, 185, 215, 0.42), transparent 66%);
+}
+
+.aurora-c {
+  width: 760px;
+  height: 640px;
+  right: -180px;
+  bottom: -280px;
+  background: radial-gradient(circle, rgba(225, 135, 185, 0.42), transparent 66%);
+}
+
+html[data-theme="dark"] .aurora {
+  opacity: 0.55;
+}
+
+html[data-theme="dark"] .aurora-a {
+  background: radial-gradient(circle, rgba(86, 92, 220, 0.72), transparent 66%);
+}
+
+html[data-theme="dark"] .aurora-b {
+  background: radial-gradient(circle, rgba(26, 150, 190, 0.55), transparent 66%);
+}
+
+html[data-theme="dark"] .aurora-c {
+  background: radial-gradient(circle, rgba(180, 60, 140, 0.50), transparent 66%);
+}
+
+/* 顶部应用栏 */
+.titlebar {
+  position: relative;
+  z-index: 10;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: 24px;
+  color: var(--titlebar-text);
+  background: transparent;
+}
+
+.titlebar-title {
+  font: 600 13px/20px var(--md-font);
+  letter-spacing: 0.2px;
+  color: var(--titlebar-text);
+  pointer-events: none;
+}
+
+/* 标签页：玻璃分段胶囊 */
+.titlebar-tabs {
+  position: absolute;
+  left: 50%;
+  top: 4px;
+  transform: translateX(-50%);
+  height: 28px;
+  padding: 2px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 10px;
+  background: var(--segment-bg);
+  border: 1px solid var(--pill-border);
+  box-shadow: var(--pill-shadow);
+}
+
+.titlebar-tab {
+  position: relative;
+  min-width: 58px;
+  height: 22px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font: 600 12px/1.6 var(--md-font);
+  letter-spacing: 0.1px;
+}
+
+.titlebar-tab:hover {
+  color: var(--text-strong);
+  background: var(--hover-bg);
+}
+
+.titlebar-tab.active {
+  color: var(--text-strong);
+  background: var(--segment-active);
+  box-shadow: var(--segment-active-shadow);
+}
+
+.titlebar-actions {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  gap: 4px;
+  padding-right: 6px;
+}
+
+/* 分段按钮（主题 / 语言）：玻璃胶囊组 */
+.titlebar-theme {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 2px;
+  margin-right: 6px;
+  gap: 2px;
+  border-radius: 10px;
+  background: var(--segment-bg);
+  border: 1px solid var(--pill-border);
+  box-shadow: var(--pill-shadow);
+}
+
+.titlebar-lang {
+  margin-right: 8px;
+}
+
+.titlebar-theme-btn {
+  height: 22px;
+  padding: 0 9px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font: 500 11px/1.6 var(--md-font);
+  letter-spacing: 0.1px;
+  white-space: nowrap;
+}
+
+.titlebar-theme-btn:hover {
+  color: var(--text-strong);
+  background: var(--hover-bg);
+}
+
+.titlebar-theme-btn.active {
+  color: var(--text-strong);
+  background: var(--segment-active);
+  font-weight: 600;
+  box-shadow: var(--segment-active-shadow);
+}
+
+.titlebar-theme-btn:focus-visible {
+  outline-offset: -2px;
+}
+
+/* 窗口控制图标按钮 */
+.titlebar-btn {
+  width: 40px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--titlebar-text);
+  opacity: 0.8;
+}
+
+.titlebar-btn:hover {
+  background: var(--titlebar-hover);
+  opacity: 1;
+}
+
+.titlebar-btn.pinned {
+  color: var(--blue, #2563eb);
+  opacity: 1;
+  background: var(--pill-bg-strong);
+}
+
+.titlebar-btn.close-btn:hover {
+  color: #fff;
+  background: #e81123;
+}
+
+.titlebar-btn.max-btn .max-icon-restore {
+  display: none;
+}
+
+.titlebar-btn.max-btn.maximized .max-icon-max {
+  display: none;
+}
+
+.titlebar-btn.max-btn.maximized .max-icon-restore {
+  display: block;
+}
+

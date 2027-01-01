@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AnimalsFish</title>
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body>
   <div id="app" class="app">
@@ -35,64 +35,47 @@
         <button class="titlebar-btn" id="minBtn" title="最小化" aria-label="最小化">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 12h14"/></svg>
         </button>
-        <button class="titlebar-btn close-btn" id="closeBtn" title="关闭" aria-label="关闭">
+        <button class="titlebar-btn max-btn" id="maxBtn" title="最大化" aria-label="最大化">
+          <svg class="max-icon-max" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="5.5" width="13" height="13" rx="1.6"/></svg>
+          <svg class="max-icon-restore" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8.5" y="8.5" width="10" height="10" rx="1.4"/><path d="M5.5 15.5v-10h10"/></svg>
+        </button>
+        <button class="titlebar-btn close-btn" id="closeBtn" aria-label="关闭">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
         </button>
       </div>
     </header>
 
-    <section class="banner glass" id="banner">
-      <div class="banner-left">
-        <div class="banner-field preset-field">
-          <span class="field-label">预设</span>
-          <button class="select-pill preset-select" id="presetSelectBtn" data-tip="">
-            <span id="presetSelectText" class="select-text">智能钓鱼</span>
-            <span id="presetSelectHotkey" class="select-hotkey"></span>
-            <svg class="chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
-          </button>
-          <button class="icon-btn" id="addPresetBtn" data-tip="添加预设" aria-label="添加预设">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-          </button>
-          <button class="icon-btn" id="renamePresetBtn" data-tip="重命名预设" aria-label="重命名预设">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>
-          </button>
-          <button class="icon-btn danger-hover" id="deletePresetBtn" data-tip="删除预设" aria-label="删除预设">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M10 11v6M14 11v6M7 7l1 13h8l1-13M9 7V4h6v3"/></svg>
-          </button>
-        </div>
-
-        <div class="banner-field switch-key-field">
-          <span class="field-label" data-tip="按住绑定的切换快捷键 + 数字 1-9 切换对应序号预设">切换快捷键</span>
-          <button class="select-pill compact" id="switchKeyBtn">
-            <span id="switchKeyText">Ctrl</span>
-            <svg class="chevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
-          </button>
-        </div>
-
-        <div class="banner-field debug-field">
-          <span class="field-label">调试</span>
-          <button class="switch" id="debugSwitch" aria-label="调试" data-tip="开启后可设置调试截图快捷键"></button>
-          <button class="key-pill debug-key" id="debugHotkeyBtn" data-tip="点击后按下快捷键绑定调试截图"></button>
-        </div>
-
-        <div class="banner-field auto-update-field">
-          <span class="field-label" data-tip="开启后：发现新版本时自动弹出更新窗口；关闭后：只在底部“检查更新”显示红点">接收更新弹窗</span>
-          <button class="switch" id="autoUpdateSwitch" aria-label="接收更新弹窗"></button>
-        </div>
-      </div>
-
-      <div class="status-pill" id="statusPill">
-        <span class="status-dot" id="statusDot"></span>
-        <span class="status-text" id="statusText">已停止</span>
-        <span class="status-time" id="statusTime">00:00:00</span>
-      </div>
-    </section>
-
     <main class="main-grid" id="controlPage">
       <div class="left-col">
         <section class="glass card fish-card">
-          <div class="card-header">
+          <div class="card-header fish-card-header">
             <h2>钓鱼参数配置</h2>
+            <div class="fish-header-controls">
+              <div class="banner-field preset-field">
+                <span class="field-label">预设</span>
+                <button class="select-pill preset-select" id="presetSelectBtn" data-tip="">
+                  <span id="presetSelectText" class="select-text">智能钓鱼</span>
+                  <span id="presetSelectHotkey" class="select-hotkey"></span>
+                  <svg class="chevron" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+                </button>
+                <button class="icon-btn" id="addPresetBtn" data-tip="添加预设" aria-label="添加预设">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                </button>
+                <button class="icon-btn" id="renamePresetBtn" data-tip="重命名预设" aria-label="重命名预设">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>
+                </button>
+                <button class="icon-btn danger-hover" id="deletePresetBtn" data-tip="删除预设" aria-label="删除预设">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M10 11v6M14 11v6M7 7l1 13h8l1-13M9 7V4h6v3"/></svg>
+                </button>
+              </div>
+              <div class="banner-field switch-key-field">
+                <span class="field-label">切换快捷键</span>
+                <button class="select-pill compact" id="switchKeyBtn">
+                  <span id="switchKeyText">Ctrl</span>
+                  <svg class="chevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+                </button>
+              </div>
+            </div>
           </div>
           <div class="items-grid" id="fishGrid"></div>
         </section>
@@ -111,16 +94,23 @@
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 9l3 3-3 3M12.5 15H17"/></svg>
             <h2>运行日志</h2>
           </div>
-          <div class="log-actions">
-            <button class="icon-btn" id="detachLogsBtn" data-tip="拆分日志窗口" aria-label="拆分日志窗口">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 15l6-6"/><path d="M10 9h5v5"/></svg>
-            </button>
-            <button class="icon-btn" id="clearLogsBtn" data-tip="清理当前日志" aria-label="清理当前日志">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"/><path d="M6.5 14.5l7.8-7.8a1.8 1.8 0 0 1 2.6 0l1.9 1.9a1.8 1.8 0 0 1 0 2.6l-7.8 7.8H8.4z"/><path d="M9.5 10.5l4.6 4.6"/></svg>
-            </button>
-            <button class="icon-btn" id="exportLogsBtn" data-tip="保存并打开存储位置" aria-label="保存并打开存储位置">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h6a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/></svg>
-            </button>
+          <div class="log-header-right">
+            <div class="status-pill status-stopped" id="statusPill">
+              <span class="status-dot" id="statusDot"></span>
+              <span class="status-text" id="statusText">已停止</span>
+              <span class="status-time" id="statusTime">00:00:00</span>
+            </div>
+            <div class="log-actions">
+              <button class="icon-btn" id="detachLogsBtn" data-tip="拆分日志窗口" aria-label="拆分日志窗口">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 15l6-6"/><path d="M10 9h5v5"/></svg>
+              </button>
+              <button class="icon-btn" id="clearLogsBtn" data-tip="清理当前日志" aria-label="清理当前日志">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"/><path d="M6.5 14.5l7.8-7.8a1.8 1.8 0 0 1 2.6 0l1.9 1.9a1.8 1.8 0 0 1 0 2.6l-7.8 7.8H8.4z"/><path d="M9.5 10.5l4.6 4.6"/></svg>
+              </button>
+              <button class="icon-btn" id="exportLogsBtn" data-tip="保存并打开存储位置" aria-label="保存并打开存储位置">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 012-2h4l2 2h6a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/></svg>
+              </button>
+            </div>
           </div>
         </div>
         <div class="log-field" id="logField"></div>
@@ -129,84 +119,98 @@
 
     <main class="codex-page hidden" id="codexPage">
       <section class="glass card codex-card">
-        <div class="codex-header">
-          <div class="codex-header-nav">
-            <span class="codex-tool-label">默认视图</span>
-            <button class="select-pill codex-view-select" id="codexViewSelectBtn" type="button" aria-haspopup="listbox" data-tip="默认视图">
-              <span id="codexViewSelectText" class="select-text">全部鱼类</span>
-              <svg class="chevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
-            </button>
-            <button class="codex-tool-btn codex-backup-btn codex-all-btn active" id="codexAllFishBtn" type="button" data-tip="返回全部鱼类图鉴">全部鱼类</button>
-            <div class="date-picker-wrap">
-              <button class="codex-date-btn" id="codexDateBtn" type="button" aria-haspopup="dialog" aria-expanded="false">
-                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17"/><path d="M8 14h2M14 14h2M8 17.5h2M14 17.5h2"/></svg>
-                <span id="codexDateBtnText">选择日期</span>
+        <div class="codex-topbar">
+          <div class="codex-header">
+            <div class="codex-header-nav">
+              <span class="codex-tool-label">默认视图</span>
+              <button class="select-pill codex-view-select" id="codexViewSelectBtn" type="button" aria-haspopup="listbox" data-tip="默认视图">
+                <span id="codexViewSelectText" class="select-text">全部鱼类</span>
                 <svg class="chevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
               </button>
-              <div class="calendar-popover hidden" id="calendarPopover" role="dialog" aria-label="选择日期"></div>
+              <button class="codex-tool-btn codex-backup-btn codex-all-btn active" id="codexAllFishBtn" type="button" data-tip="返回全部鱼类图鉴">全部鱼类</button>
+              <div class="date-picker-wrap">
+                <button class="codex-date-btn" id="codexDateBtn" type="button" aria-haspopup="dialog" aria-expanded="false">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17"/><path d="M8 14h2M14 14h2M8 17.5h2M14 17.5h2"/></svg>
+                  <span id="codexDateBtnText">选择日期</span>
+                  <svg class="chevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+                </button>
+                <div class="calendar-popover hidden" id="calendarPopover" role="dialog" aria-label="选择日期"></div>
+              </div>
+              <button class="codex-date-btn codex-today-btn" id="codexTodayBtn" type="button" data-tip="自动选择今天">今日</button>
             </div>
-            <button class="codex-date-btn codex-today-btn" id="codexTodayBtn" type="button" data-tip="自动选择今天">今日</button>
-          </div>
-          <div class="codex-header-actions">
-            <button class="codex-tool-btn codex-backup-btn" id="codexImportBtn" type="button" data-tip="从备份文件恢复图鉴和每日钓获">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M8 11l4 4 4-4"/><path d="M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/></svg>
-              <span>导入</span>
-            </button>
-            <button class="codex-tool-btn codex-backup-btn" id="codexExportBtn" type="button" data-tip="选择保存位置并导出图鉴和每日钓获">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M8 8l4-4 4 4"/><path d="M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/></svg>
-              <span>导出</span>
-            </button>
-            <button class="codex-tool-btn codex-backup-btn" id="codexOpenLocationBtn" type="button" data-tip="打开图鉴和每日钓获存档所在文件夹">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>
-              <span>打开钓鱼存档位置</span>
-            </button>
-            <span class="codex-header-divider" aria-hidden="true"></span>
-            <button class="codex-tool-btn codex-backup-btn codex-clear-btn" id="codexClearBtn" type="button" data-tip="仅清空图鉴点亮与图鉴最大重量，保留每日钓获记录">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M7 7l1 12a1.5 1.5 0 0 0 1.5 1.4h7A1.5 1.5 0 0 0 18 19l1-12"/><path d="M10 11v5.5M14 11v5.5"/></svg>
-              <span>清除图鉴</span>
-            </button>
-            <button class="codex-tool-btn codex-backup-btn codex-clear-btn" id="codexClearHistoryBtn" type="button" data-tip="清除所有日期的钓获记录（不影响图鉴）">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17"/><path d="M9 14l6 6M15 14l-6 6"/></svg>
-              <span>清除历史钓获</span>
-            </button>
-          </div>
-        </div>
-        <div class="codex-toolbar">
-          <div class="codex-day-summary hidden" id="codexDaySummary"></div>
-          <div class="codex-sort" id="codexSort">
-            <span class="codex-tool-label">排序</span>
-            <button class="codex-tool-btn active" type="button" data-sort="default">默认</button>
-            <button class="codex-tool-btn" type="button" data-sort="collection">收集度</button>
-            <button class="codex-tool-btn" type="button" data-sort="rarity">稀有度</button>
-            <button class="codex-tool-btn codex-sort-reverse hidden" id="codexSortReverseBtn" type="button" data-tip="切换反序">反序</button>
-          </div>
-          <div class="codex-toolbar-right">
-            <div class="codex-stats">
-              <div class="codex-stat"><span id="codexStat1Label">已收录</span><strong id="codexStat1Value">0/0</strong></div>
-              <div class="codex-stat"><span id="codexStat2Label">品质进度</span><strong id="codexStat2Value">0/0</strong></div>
-            </div>
-            <button class="codex-date-btn codex-clear-day-btn codex-clear-day-inline hidden" id="codexClearDayBtn" type="button" data-tip="清除当前选中日期的全部钓获记录（不影响图鉴）">
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M7 7l1 12a1.5 1.5 0 0 0 1.5 1.4h7A1.5 1.5 0 0 0 18 19l1-12"/><path d="M10 11v5.5M14 11v5.5"/></svg>
-              <span>清除当日钓获</span>
-            </button>
-            <div class="filter-picker-wrap">
-              <button class="codex-tool-btn filter-trigger" id="codexFilterBtn" type="button" aria-haspopup="dialog" aria-expanded="false">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16l-6.2 7.2v5.3l-3.6 1.5v-6.8L4 6z"/></svg>
-                <span>条件筛选</span>
-                <span class="filter-badge hidden" id="codexFilterBadge">0</span>
+            <div class="codex-header-actions">
+              <button class="codex-tool-btn codex-backup-btn" id="codexImportBtn" type="button" data-tip="从备份文件恢复图鉴和每日钓获">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M8 11l4 4 4-4"/><path d="M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/></svg>
+                <span>导入</span>
               </button>
-              <div class="filter-popover hidden" id="filterPopover" role="dialog" aria-label="条件筛选"></div>
-            </div>
-            <div class="codex-search">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>
-              <input id="codexSearchInput" type="text" placeholder="搜索鱼类、地点或天气" autocomplete="off" spellcheck="false" />
+              <button class="codex-tool-btn codex-backup-btn" id="codexExportBtn" type="button" data-tip="选择保存位置并导出图鉴和每日钓获">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M8 8l4-4 4 4"/><path d="M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/></svg>
+                <span>导出</span>
+              </button>
+              <button class="codex-tool-btn codex-backup-btn" id="codexOpenLocationBtn" type="button" data-tip="打开图鉴和每日钓获存档所在文件夹">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>
+                <span>打开钓鱼存档位置</span>
+              </button>
+              <span class="codex-header-divider" aria-hidden="true"></span>
+              <button class="codex-tool-btn codex-backup-btn codex-clear-btn" id="codexClearBtn" type="button" data-tip="仅清空图鉴点亮与图鉴最大重量，保留每日钓获记录">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M7 7l1 12a1.5 1.5 0 0 0 1.5 1.4h7A1.5 1.5 0 0 0 18 19l1-12"/><path d="M10 11v5.5M14 11v5.5"/></svg>
+                <span>清除图鉴</span>
+              </button>
+              <button class="codex-tool-btn codex-backup-btn codex-clear-btn" id="codexClearHistoryBtn" type="button" data-tip="清除所有日期的钓获记录（不影响图鉴）">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M7 7l1 12a1.5 1.5 0 0 0 1.5 1.4h7A1.5 1.5 0 0 0 18 19l1-12"/><path d="M10 11v5.5M14 11v5.5"/></svg>
+                <span>清除历史钓获</span>
+              </button>
             </div>
           </div>
         </div>
-        <div class="codex-body" id="codexBody"></div>
+        <div class="codex-body" id="codexBody">
+          <div class="codex-book" role="region" aria-label="鱼类图鉴">
+            <section class="codex-book-page codex-book-left">
+              <div class="book-topline">
+                <div class="book-tabs" role="tablist" aria-label="图鉴分类">
+                  <button class="book-tab codex-all-btn active" id="codexFishTab" type="button" role="tab" data-codex-category="fish" data-tip="鱼类" aria-label="鱼类" aria-selected="true">
+                    <span class="codex-tab-icon codex-tab-fish" aria-hidden="true"></span>
+                  </button>
+                  <button class="book-tab codex-other-tab" id="codexOtherTab" type="button" role="tab" data-codex-category="other" data-tip="其它" aria-label="其它" aria-selected="false">
+                    <span class="codex-tab-icon codex-tab-other" aria-hidden="true"></span>
+                  </button>
+                </div>
+                <div class="book-stats">
+                  <span class="book-stat"><em id="codexStat1Label">已收录</em><b id="codexStat1Value">0/0</b></span>
+                  <span class="book-stat"><em id="codexStat2Label">品质进度</em><b id="codexStat2Value">0/0</b></span>
+                </div>
+                <div class="book-topbar-tools">
+                  <button class="codex-date-btn codex-clear-day-btn codex-clear-day-inline hidden" id="codexClearDayBtn" type="button" data-tip="清除当前选中日期的全部钓获记录（不影响图鉴）">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M7 7l1 12a1.5 1.5 0 0 0 1.5 1.4h7A1.5 1.5 0 0 0 18 19l1-12"/><path d="M10 11v5.5M14 11v5.5"/></svg>
+                    <span>清除当日钓获</span>
+                  </button>
+                  <div class="filter-picker-wrap">
+                    <button class="codex-tool-btn filter-trigger" id="codexFilterBtn" type="button" aria-haspopup="dialog" aria-expanded="false">
+                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16l-6.2 7.2v5.3l-3.6 1.5v-6.8L4 6z"/></svg>
+                      <span>条件筛选</span>
+                      <span class="filter-badge hidden" id="codexFilterBadge">0</span>
+                    </button>
+                    <div class="filter-popover hidden" id="filterPopover" role="dialog" aria-label="条件筛选"></div>
+                  </div>
+                  <div class="codex-search">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>
+                    <input id="codexSearchInput" type="text" placeholder="搜索鱼类、地点或天气" autocomplete="off" spellcheck="false" />
+                    <button type="button" class="codex-search-clear hidden" id="codexSearchClear" aria-label="清空搜索">
+                      <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <div class="codex-day-summary hidden" id="codexDaySummary"></div>
+              <div class="codex-grid" id="codexGrid"></div>
+            </section>
+            <section class="codex-book-page codex-book-right" id="codexDetailPage" aria-live="polite">
+              <div class="codex-detail-content" id="codexDetailContent"></div>
+            </section>
+          </div>
+        </div>
       </section>
     </main>
-
     <footer class="app-footer">
       <div class="footer-row">
         <button class="github-link" id="githubLink" type="button" data-tip="打开 GitHub 仓库">
@@ -241,9 +245,6 @@
       <div class="update-progress-track" id="updateProgressTrack"><div class="update-progress-fill" id="updateProgressFill"></div></div>
       <div class="update-progress-meta" id="updateProgressMeta">0 MB</div>
     </div>
-    <div id="codexModal" class="codex-modal hidden" role="presentation">
-      <div class="codex-modal-panel" id="codexModalPanel" role="dialog" aria-modal="true" aria-label="鱼类详情"></div>
-    </div>
 
     <div id="modalBackdrop" class="modal-backdrop hidden">
       <div class="glass modal" id="modal">
@@ -256,14 +257,27 @@
         </div>
       </div>
     </div>
+    <div id="mapBackdrop" class="map-modal hidden" role="dialog" aria-modal="true" aria-label="钓鱼地图">
+      <div class="map-modal-panel" role="document">
+        <div class="map-modal-body">
+          <img src="assets/images/fishing-map.png" alt="猛兽派对钓鱼地图" draggable="false" />
+          <button type="button" class="map-modal-close" id="mapModalClose" aria-label="关闭地图">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
-  <script src="i18n-data.js"></script>
-  <script src="i18n-en.js"></script>
-  <script src="i18n-log-en.js"></script>
-  <script src="i18n.js"></script>
-  <script src="log-shared.js"></script>
-  <script src="fish-forms.js"></script>
-  <script src="fish-zoom.js"></script>
-  <script src="app.js"></script>
+  <script src="generated/i18n-data.js"></script>
+  <script src="js/i18n-en.js"></script>
+  <script src="generated/i18n-log-en.js"></script>
+  <script src="js/i18n.js"></script>
+  <script src="js/log-shared.js"></script>
+  <script src="generated/fish-forms.js"></script>
+  <script src="generated/fish-size-map.js"></script>
+  <script src="js/core.js"></script>
+  <script src="js/control.js"></script>
+  <script src="js/codex.js"></script>
+  <script src="js/app.js"></script>
 </body>
 </html>

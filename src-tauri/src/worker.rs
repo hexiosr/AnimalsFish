@@ -1028,8 +1028,8 @@ impl Fisher {
         self.core.set_status("记录渔获(后台)");
         let success_signal = self.last_reel_success.clone();
         let is_popup = success_signal.as_deref() == Some("popup");
-        let settle_delay = if is_popup { 0.45 } else { 0.25 };
-        let frame_count = if is_popup { 3 } else { 2 };
+        let settle_delay = if is_popup { 0.6 } else { 0.35 };
+        let frame_count = if is_popup { 4 } else { 3 };
         let interval_ms = if is_popup { 100 } else { 80 };
         std::thread::sleep(Duration::from_secs_f64(settle_delay));
         let mut frames = Vec::new();
@@ -1055,10 +1055,10 @@ impl Fisher {
                 Some(data) => match core.ocr.validate_catch_name(&data) {
                     Err(e) => core.log(format!("渔获名称校验失败，已忽略本次识别结果: {e}")),
                     Ok(()) => {
-                        let name = if !data.name.trim().is_empty() {
-                            data.name.trim().to_string()
-                        } else {
+                        let name = if !data.canonical_name.trim().is_empty() {
                             data.canonical_name.trim().to_string()
+                        } else {
+                            data.name.trim().to_string()
                         };
                         // 重量识别失败时记 0.0，与其余日志里的重量写法保持一致。
                         let weight = if data.weight == 0.0 { "0.0".to_string() } else { format!("{}", data.weight) };

@@ -1,4 +1,5 @@
-import json, os, zhconv
+import json, os, pathlib, zhconv
+ROOT = pathlib.Path(__file__).resolve().parent.parent
 p = os.path.join(os.path.dirname(zhconv.__file__), 'zhcdict.json')
 d = json.load(open(p, encoding='utf-8'))
 keys = sorted(set(d['zh2Hant']) | set(d['zh2TW']))
@@ -37,5 +38,5 @@ out = ('/* 简繁转换数据表，由 zhconv (MIT) 的 OpenCC 词典数据派�
 out += 'window.__I18N_DATA__ = {\n  chars: %s,\n  phrases: %s,\n  rchars: %s,\n  rphrases: %s\n};\n' % (
     json.dumps(char_str, ensure_ascii=False), json.dumps(phrase_str, ensure_ascii=False),
     json.dumps(rchar_str, ensure_ascii=False), json.dumps(rphrase_str, ensure_ascii=False))
-open('frontend/i18n-data.js', 'w', encoding='utf-8', newline='\n').write(out)
+(ROOT / 'frontend' / 'generated' / 'i18n-data.js').write_text(out, encoding='utf-8', newline='\n')
 print('chars', len(chars), 'phrases', len(phr), 'bytes', len(out.encode()))

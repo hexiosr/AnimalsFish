@@ -1,6 +1,6 @@
 [package]
 name = "animalsfish"
-version = "1.2.7"
+version = "1.2.8"
 description = "AnimalsFish 辅助钓鱼工具"
 edition = "2021"
 
@@ -13,7 +13,7 @@ tauri-build = { version = "2", features = [] }
 flate2 = "1"
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 flate2 = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

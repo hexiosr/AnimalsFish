@@ -1,4 +1,4 @@
-"""重新生成前端内置字体子集 frontend/fonts/NotoSansSC-subset.woff2。
+"""重新生成前端内置字体子集 frontend/assets/fonts/NotoSansSC-subset.woff2。
 
 覆盖范围：前端界面文案 + Rust 侧日志/状态文案 + fish.json 等数据 + 简繁转换表两端的全部字符
 （即简体、繁体、英文/数字/符号都能用同一套 Noto Sans SC 渲染，不再出现混排回退）。
@@ -11,18 +11,18 @@ import pathlib, subprocess, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FONT = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "NotoSansSC[wght].ttf"
-OUT = ROOT / "frontend" / "fonts" / "NotoSansSC-subset.woff2"
+OUT = ROOT / "frontend" / "assets" / "fonts" / "NotoSansSC-subset.woff2"
 
 sources = []
-for pat in ["frontend/*.js", "frontend/*.html", "frontend/styles.css",
-            "resources/*.json", "src-tauri/src/*.rs"]:
-    sources += [p for p in ROOT.glob(pat) if p.name not in ("i18n-data.js",)]
+for pat in ["frontend/*.html", "frontend/js/*.js", "frontend/generated/*.js",
+            "frontend/css/*.css", "resources/*.json", "src-tauri/src/**/*.rs"]:
+    sources += [p for p in ROOT.glob(pat) if p.name != "i18n-data.js"]
 
 chars = set()
 for p in sources:
     chars |= set(p.read_text(encoding="utf-8", errors="ignore"))
 # 简繁转换表：简体键 + 繁体值都纳入
-d = (ROOT / "frontend" / "i18n-data.js").read_text(encoding="utf-8")
+d = (ROOT / "frontend" / "generated" / "i18n-data.js").read_text(encoding="utf-8")
 chars |= set(d)
 # 基础拉丁、标点与常用符号（为后续英文界面预留）
 for lo, hi in [(0x20, 0x7E), (0xA0, 0xFF), (0x2010, 0x2027), (0x2030, 0x203A),

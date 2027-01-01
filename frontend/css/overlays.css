@@ -1,0 +1,386 @@
+/* ============================================================
+   8. 浮层：菜单 / 提示 / Snackbar / 更新进度 / 对话框
+   ============================================================ */
+/* 下拉菜单（毛玻璃面板） */
+.liquid-dropdown {
+  position: fixed;
+  z-index: 9000;
+  min-width: 160px;
+  max-width: 280px;
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 5px;
+  border-radius: 14px;
+  background: var(--dropdown-bg);
+  border: 1px solid var(--dropdown-border);
+  box-shadow: 0 18px 44px rgba(50, 65, 125, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  color: var(--text-strong);
+  transform-origin: top center;
+  animation: menuIn 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.dropdown-item {
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-strong);
+  font: 500 12px/1.6 var(--md-font);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.dropdown-item:hover {
+  background: var(--hover-bg);
+}
+
+.dropdown-item.selected {
+  background: var(--segment-active);
+  box-shadow: var(--segment-active-shadow);
+  font-weight: 600;
+}
+
+.dropdown-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dropdown-hint {
+  flex-shrink: 0;
+  font: 500 10.5px/1.4 Consolas, Monaco, "Cascadia Mono", monospace;
+  color: var(--muted);
+}
+
+/* 悬停提示（毛玻璃气泡） */
+.glass-tooltip {
+  position: fixed;
+  z-index: 30010;
+  max-width: 250px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: var(--tooltip-bg);
+  border: 1px solid var(--tooltip-border);
+  box-shadow: 0 10px 28px rgba(30, 41, 59, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  backdrop-filter: blur(20px) saturate(170%);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  color: var(--text-strong);
+  font: 400 11px/1.45 var(--md-font);
+  pointer-events: none;
+  white-space: normal;
+  animation: tipIn 0.12s ease;
+}
+
+/* 轻提示（毛玻璃条） */
+.toast-stack {
+  position: fixed;
+  top: 48px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.toast {
+  max-width: min(680px, calc(100vw - 48px));
+  padding: 9px 16px;
+  border-radius: 14px;
+  background: var(--toast-bg);
+  border: 1px solid var(--tooltip-border);
+  box-shadow: 0 12px 30px rgba(30, 41, 59, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  backdrop-filter: blur(22px) saturate(170%);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  color: var(--text-strong);
+  font: 500 12px/1.5 var(--md-font);
+  overflow-wrap: anywhere;
+  animation: toastIn 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.toast.out {
+  opacity: 0;
+  transform: translateY(-6px);
+}
+
+.toast.success {
+  border-color: rgba(34, 197, 94, 0.45);
+  color: #15803d;
+}
+
+.toast.warning {
+  border-color: rgba(245, 158, 11, 0.5);
+  color: #b45309;
+}
+
+.toast.error {
+  border-color: rgba(239, 68, 68, 0.5);
+  color: #b91c1c;
+}
+
+html[data-theme="dark"] .toast.success { color: #86efac; }
+html[data-theme="dark"] .toast.warning { color: #fcd34d; }
+html[data-theme="dark"] .toast.error { color: #fca5a5; }
+
+/* 品质解锁提示按品质着色（标准 / 非凡 / 稀有 / 史诗 / 传奇 / 全部），只用文字与描边色区分 */
+.toast.quality-tone.q0 { color: #64748b; border-color: rgba(100, 116, 139, 0.5); }
+.toast.quality-tone.q1 { color: #16a34a; border-color: rgba(34, 197, 94, 0.5); }
+.toast.quality-tone.q2 { color: #2563eb; border-color: rgba(59, 130, 246, 0.5); }
+.toast.quality-tone.q3 { color: #7c3aed; border-color: rgba(168, 85, 247, 0.5); }
+.toast.quality-tone.q4 { color: #b8860b; border-color: rgba(255, 201, 52, 0.72); }
+.toast.quality-tone.all { color: #b8860b; border-color: rgba(255, 201, 52, 0.72); }
+
+html[data-theme="dark"] .toast.quality-tone.q0 { color: #cbd5e1; }
+html[data-theme="dark"] .toast.quality-tone.q1 { color: #4ade80; }
+html[data-theme="dark"] .toast.quality-tone.q2 { color: #60a5fa; }
+html[data-theme="dark"] .toast.quality-tone.q3 { color: #c084fc; }
+html[data-theme="dark"] .toast.quality-tone.q4 { color: #FFC934; }
+html[data-theme="dark"] .toast.quality-tone.all { color: #FFC934; }
+
+.quality-tone.all {
+  --q-color: var(--q4);
+}
+
+/* 更新下载进度（毛玻璃卡片） */
+.update-progress {
+  position: fixed;
+  right: 26px;
+  bottom: 58px;
+  z-index: 35000;
+  width: 300px;
+  padding: 12px 14px 11px;
+  border-radius: 16px;
+  background: var(--toast-bg);
+  border: 1px solid var(--tooltip-border);
+  box-shadow: 0 14px 34px rgba(30, 41, 59, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  backdrop-filter: blur(22px) saturate(170%);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  color: var(--text-strong);
+}
+
+.update-progress.hidden {
+  display: none;
+}
+
+.update-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.update-progress-title {
+  font: 700 12px/1.6 var(--md-font);
+  color: var(--text-strong);
+}
+
+.update-progress-head-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.update-progress-percent {
+  font: 700 12px/1.6 var(--md-font);
+  color: var(--md-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.update-progress-cancel {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.update-progress-cancel:hover {
+  background: var(--hover-bg);
+  color: var(--text-strong);
+}
+
+.update-progress-track {
+  position: relative;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(100, 116, 139, 0.2);
+  border: 1px solid rgba(100, 116, 139, 0.16);
+  overflow: hidden;
+}
+
+.update-progress-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #3b82f6, #22c55e);
+  box-shadow: 0 0 10px rgba(59, 130, 246, 0.35);
+  transition: width 0.18s ease;
+}
+
+.update-progress-track.indeterminate .update-progress-fill {
+  width: 35%;
+  animation: indeterminate 1.3s var(--md-ease) infinite;
+}
+
+.update-progress-meta {
+  margin-top: 7px;
+  font: 400 10.5px/1.6 var(--md-font);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 对话框（毛玻璃） */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.20);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  animation: fadeIn 0.14s ease;
+}
+
+.modal {
+  width: 356px;
+  max-width: calc(100vw - 48px);
+  padding: 20px 22px 18px;
+  border-radius: 18px;
+  background: var(--modal-bg);
+  border: 1px solid var(--modal-border);
+  box-shadow: 0 26px 64px rgba(30, 41, 59, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  backdrop-filter: blur(30px) saturate(170%);
+  -webkit-backdrop-filter: blur(30px) saturate(170%);
+  color: var(--text);
+  animation: dialogIn 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.modal h3 {
+  margin: 0 0 8px;
+  font: 700 15px/1.6 var(--md-font);
+  color: var(--text-strong);
+}
+
+.modal-message {
+  margin: 0 0 14px;
+  font: 400 12px/1.55 var(--md-font);
+  color: var(--muted);
+  white-space: pre-line;
+  user-select: text;
+  /* 更新说明等长文本：限高并在弹窗内滚动，避免超出窗口显示不全 */
+  max-height: min(60vh, 430px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 10px;
+}
+
+/* 弹窗正文的自绘滚动条（浅色/深色通用，覆盖全局默认样式） */
+.modal-message::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.modal-message::-webkit-scrollbar-track {
+  margin: 4px 0;
+  border-radius: 999px;
+  background: rgba(100, 116, 139, 0.12);
+}
+.modal-message::-webkit-scrollbar-thumb {
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(96, 165, 250, 0.9), rgba(37, 99, 235, 0.82));
+}
+.modal-message::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, #60a5fa, #2563eb);
+}
+.modal-message::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* 更新弹窗：固定尺寸，标题与按钮固定，中间说明区域独立滚动 */
+.modal.update-modal {
+  width: 480px;
+  height: 460px;
+  max-width: calc(100vw - 48px);
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+}
+.modal.update-modal .modal-message {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  margin-bottom: 12px;
+}
+.modal.update-modal .modal-actions {
+  flex-shrink: 0;
+  margin-top: 0;
+}
+
+.modal-message:empty,
+.modal-message.hidden {
+  display: none;
+}
+
+.modal-input {
+  width: 100%;
+  height: 36px;
+  margin-bottom: 14px;
+  padding: 0 14px;
+  border: 1px solid var(--pill-border);
+  border-radius: 18px;
+  background: var(--pill-bg);
+  box-shadow: inset 0 1px 2px rgba(70, 85, 140, 0.08);
+  color: var(--text-strong);
+  font: 400 12.5px/1.6 var(--md-font);
+  outline: none;
+  user-select: text;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.modal-input:focus {
+  border-color: rgba(59, 130, 246, 0.65);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.13);
+}
+
+.modal-input.hidden {
+  display: none;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 9px;
+  margin-top: 16px;
+}
+
+.modal-actions .btn {
+  height: 32px;
+  min-width: 68px;
+  padding: 0 14px;
+}
+
+.update-modal-title {
+  /* 更新弹窗标题沿用 .modal h3 排版 */
+}
+

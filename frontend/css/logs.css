@@ -1,0 +1,104 @@
+/* ============================================================
+   6. 运行日志
+   ============================================================ */
+.log-card {
+  height: 100%;
+}
+
+.card-header.log-header {
+  justify-content: flex-start;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.log-header-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  min-width: 0;
+}
+
+.log-header .status-pill {
+  height: 28px;
+  padding: 0 9px;
+  gap: 5px;
+  max-width: 190px;
+  font-size: 11px;
+  margin-right: 2px;
+}
+
+.log-header .status-text {
+  max-width: 112px;
+}
+
+.log-header .status-time {
+  font-size: 10.5px;
+}
+
+.log-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-strong);
+}
+
+.log-title svg {
+  opacity: 0.9;
+}
+
+.log-title h2 {
+  margin: 0;
+  font: 700 16px/24px var(--md-font);
+  letter-spacing: 0.2px;
+  color: var(--text-strong);
+}
+
+.log-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.log-field {
+  flex: 1;
+  min-height: 0;
+  padding: 10px 12px;
+  border-radius: 13px;
+  background: var(--log-bg);
+  border: 1px solid var(--log-border);
+  overflow-y: auto;
+  overflow-x: hidden;
+  font-family: Consolas, Monaco, "Cascadia Mono", monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+  cursor: text;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(120, 140, 180, 0.35) transparent;
+}
+
+.log-line {
+  min-height: 1.55em;
+}
+
+.log-time {
+  margin-right: 8px;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.log-catch {
+  font-weight: 700;
+}
+
+.log-catch-q1 { color: color-mix(in srgb, var(--q0) 82%, var(--md-on-surface)); }
+.log-catch-q2 { color: var(--q1); }
+.log-catch-q3 { color: var(--q2); }
+.log-catch-q4 { color: var(--q3); }
+.log-catch-q5 { color: var(--q4); }
+

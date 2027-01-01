@@ -5,7 +5,7 @@ use rapidocr_core::{
     model::{model_set_by_name, ModelCache, ModelDownloadMode, DEFAULT_MODEL_SET_NAME},
     RapidOcr,
 };
-use regex::Regex;
+use regex::{Regex, RegexBuilder};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -73,6 +73,15 @@ impl OcrEngine {
                         if let Some(tw) = item.get("name_tw").and_then(|x| x.as_str()).map(|s| s.trim()) {
                             if !tw.is_empty() {
                                 variants.push(tw.to_string());
+                            }
+                        }
+                        if let Some(en) = item.get("name_en").and_then(|x| x.as_str()).map(|s| s.trim()) {
+                            if !en.is_empty() {
+                                variants.push(en.to_string());
+                                let lower = en.to_lowercase();
+                                if lower != en {
+                                    variants.push(lower);
+                                }
                             }
                         }
                         for var in variants {
@@ -209,6 +218,11 @@ impl OcrEngine {
         push(&mut out, raw.to_string());
         let cjk: String = raw.chars().filter(|c| ('\u{4e00}'..='\u{9fa5}').contains(c)).collect();
         push(&mut out, cjk);
+        let ascii = normalize_ascii_words(raw);
+        push(&mut out, ascii.clone());
+        if !ascii.is_empty() {
+            push(&mut out, ascii.replace(' ', ""));
+        }
         let snapshot = out.clone();
         for v in snapshot {
             for (src, dst) in &self.corrections {
@@ -218,6 +232,37 @@ impl OcrEngine {
             }
         }
         out
+    }
+
+    fn find_fish_name_in_text(&self, full_text: &str) -> Option<(String, String)> {
+        let ascii_norm = normalize_ascii_words(full_text);
+        let ascii_spaced = format!(" {} ", ascii_norm);
+        let ascii_compact = ascii_norm.replace(' ', "");
+        let cjk_compact: String = full_text.chars().filter(|c| is_cjk(*c)).collect();
+        let mut best: Option<(String, String)> = None;
+        for variant in &self.fish_names_list {
+            let is_ascii_name = variant.chars().any(|c| c.is_ascii_alphabetic());
+            let matched = if is_ascii_name {
+                let norm = normalize_ascii_words(variant);
+                if norm.is_empty() {
+                    false
+                } else if ascii_spaced.contains(&format!(" {} ", norm)) {
+                    true
+                } else {
+                    let compact = norm.replace(' ', "");
+                    compact.len() >= 4 && ascii_compact.contains(&compact)
+                }
+            } else {
+                cjk_compact.contains(variant.as_str())
+            };
+            if matched {
+                let len = variant.chars().count();
+                if best.as_ref().map(|(v, _)| len > v.chars().count()).unwrap_or(true) {
+                    best = Some((variant.clone(), self.resolve_fish_name(variant)));
+                }
+            }
+        }
+        best
     }
 
     fn best_match(&self, candidates: &[String]) -> Option<(String, f64)> {
@@ -239,53 +284,80 @@ impl OcrEngine {
     }
 
     pub fn parse_catch_text(&self, raw_text: &str, log: &dyn Fn(String)) -> Option<CatchData> {
-        let mut full_text = raw_text.to_string();
-        let is_new_record = ["新纪录", "新记录", "新紀錄"].iter().any(|p| full_text.contains(p));
+        let mut full_text = raw_text.replace('\r', " ").replace('\n', " ");
+        let lower_full = full_text.to_lowercase();
+        let is_new_record = ["新纪录", "新记录", "新紀錄"].iter().any(|p| full_text.contains(p))
+            || lower_full.contains("new record");
         if is_new_record {
             log("检测到新纪录！".into());
         }
         for p in ["新纪录", "新记录", "新紀錄"] {
-            full_text = full_text.replace(p, "");
+            full_text = full_text.replace(p, " ");
         }
-        let has_prefix = full_text.contains("你钓到了") || full_text.contains("你釣到了");
-        if !has_prefix && !full_text.contains("千克") && !full_text.contains("公斤") {
-            log("OCR结果不包含关键字，判定为钓鱼失败。".into());
+        if let Ok(re) = RegexBuilder::new(r"(?i)\bnew\s+record\b").build() {
+            full_text = re.replace_all(&full_text, " ").to_string();
         }
-        let mut cleaned: String = full_text
-            .chars()
-            .filter(|c| !matches!(c, ' ' | '(' | ')' | '（' | '）' | ':' | '：'))
-            .collect();
-        for kw in ["新纪录", "新记录", "新紀錄", "首次捕获", "首次捕獲", "首次"] {
-            if cleaned.contains(kw) {
-                cleaned = cleaned.replace(kw, "");
-            }
-        }
-        let after = if let Some(idx) = cleaned.find("你钓到了") {
-            &cleaned[idx + "你钓到了".len()..]
-        } else if let Some(idx) = cleaned.find("你釣到了") {
-            &cleaned[idx + "你釣到了".len()..]
-        } else {
-            &cleaned[..]
-        };
-        let mut rest = after.trim().to_string();
+        let has_prefix = full_text.contains("你钓到了")
+            || full_text.contains("你釣到了")
+            || lower_full.contains("you caught")
+            || lower_full.contains("you reeled in");
         let mut weight = 0.0f64;
-        let weight_re = Regex::new(r"(\d+\.?\d*)(?:千克|公斤)").unwrap();
-        if let Some(cap) = weight_re.captures(&rest) {
+        let weight_re = Regex::new(r"(?i)(\d+(?:\.\d+)?)\s*(?:千克|公斤|kg)").unwrap();
+        if let Some(cap) = weight_re.captures(&full_text) {
             if let Some(m) = cap.get(0) {
                 weight = cap.get(1).and_then(|x| x.as_str().parse::<f64>().ok()).unwrap_or(0.0);
-                rest = rest.replace(m.as_str(), "").trim().to_string();
+                full_text = full_text.replace(m.as_str(), " ");
             }
         }
-        let qualities = ["标准", "非凡", "稀有", "史诗", "传说", "传奇", "標準", "傳說", "傳奇", "史詩", "稀少"];
-        let mut quality = "标准".to_string();
-        for q in qualities {
-            if rest.contains(q) {
-                quality = q.to_string();
-                rest = rest.replace(q, "").trim().to_string();
-                break;
+        if !has_prefix && weight == 0.0 {
+            log("OCR结果不包含关键字，判定为钓鱼失败。".into());
+        }
+
+        let (quality, quality_alias) = find_quality_in_text(&full_text);
+        if let Some(alias) = quality_alias.as_deref() {
+            full_text = remove_phrase(&full_text, alias);
+        }
+        for kw in ["首次捕获", "首次捕獲", "首次"] {
+            full_text = full_text.replace(kw, " ");
+        }
+
+        // 直接在 OCR 文本中查找目录里的鱼名（简体 / 繁体 / 英文），不依赖弹窗文案顺序。
+        if let Some((matched_name, canonical)) = self.find_fish_name_in_text(raw_text) {
+            log(format!("解析结果 -> 鱼名: '{}', 品质: '{}', 重量: {}", canonical, quality, weight));
+            return Some(CatchData {
+                name: matched_name,
+                canonical_name: canonical,
+                weight,
+                quality,
+            });
+        }
+
+        // 目录未直接命中时，用残余文本做模糊匹配兜底。
+        let mut rest = full_text.trim().to_string();
+        for prefix in ["你钓到了", "你釣到了"] {
+            if let Some(idx) = rest.find(prefix) {
+                rest = rest[idx + prefix.len()..].trim().to_string();
             }
         }
-        let raw_fish_name = rest.trim().to_string();
+        if let Ok(re) = RegexBuilder::new(r"(?i)\b(?:you\s+(?:have\s+)?caught|you\s+reeled\s+in|caught|reeled\s+in)\b").build() {
+            rest = re.replace_all(&rest, " ").to_string();
+        }
+        if let Ok(re) = RegexBuilder::new(r"(?i)^\s*(?:a|an|the)\s+").build() {
+            rest = re.replace(&rest, "").to_string();
+        }
+        if let Ok(re) = RegexBuilder::new(r"(?i)\b(?:weight|quality|rarity)\b").build() {
+            rest = re.replace_all(&rest, " ").to_string();
+        }
+        let has_cjk = rest.chars().any(is_cjk);
+        let raw_fish_name = if has_cjk {
+            rest.chars()
+                .filter(|c| !matches!(c, ' ' | '(' | ')' | '（' | '）' | ':' | '：' | '，' | ',' | '!' | '！' | '。' | '.'))
+                .collect::<String>()
+                .trim()
+                .to_string()
+        } else {
+            rest.trim().trim_matches(|c: char| !c.is_alphanumeric()).to_string()
+        };
         let mut fish_name = raw_fish_name.clone();
         let candidates = self.candidate_names(&fish_name);
         if let Some((matched, score)) = self.best_match(&candidates) {
@@ -298,13 +370,13 @@ impl OcrEngine {
             if Regex::new(r"[\u{4e00}-\u{9fa5}]").unwrap().is_match(&fish_name) {
                 fish_name = re_cn.replace(&fish_name, "").to_string();
             } else {
-                let clean: String = fish_name.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+                let clean = normalize_ascii_words(&fish_name);
                 fish_name = if clean.len() >= 2 { clean } else { String::new() };
             }
         }
         let fish_name = fish_name.trim().to_string();
         if fish_name.is_empty() {
-            log(format!("无法从 '{}' 中解析出鱼名。", full_text));
+            log(format!("无法从 '{}' 中解析出鱼名。", raw_text));
             return None;
         }
         let canonical = self.resolve_fish_name(&fish_name);
@@ -355,21 +427,21 @@ impl OcrEngine {
                 log(format!("OCR frame {}/{}: no text detected.", idx + 1, total));
                 continue;
             }
-            let text: String = res.lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("");
+            let text: String = res.lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join(" ");
             log(format!("OCR raw text (frame {}): {}", idx + 1, text));
             if let Some(data) = self.parse_catch_text(&text, log) {
-                return Some(data);
+                match self.validate_catch_name(&data) {
+                    Ok(()) => return Some(data),
+                    Err(e) => {
+                        // 弹窗刚出现时某一帧可能只识别出残缺文字（例如鱼名被误识别为 "C5"）。
+                        // 名称校验不通过时继续尝试后续缓存帧，不要直接丢弃整次识别。
+                        log(format!("渔获名称校验失败，已忽略本次识别结果: {e}"));
+                        continue;
+                    }
+                }
             }
         }
         log("OCR failed on all cached frames.".into());
-        if let Some(last) = frames.last() {
-            let dir = crate::model::data_dir().join("debug_screenshots");
-            let _ = std::fs::create_dir_all(&dir);
-            let path = dir.join(format!("ocr_failed_snapshot_{}.png", crate::vision::chrono_like_timestamp()));
-            if last.save(&path).is_ok() {
-                log(format!("Saved OCR debug snapshot: {}", path.display()));
-            }
-        }
         None
     }
 
@@ -407,6 +479,89 @@ fn is_bucket_full_text(text: &str) -> bool {
     normalized.contains("鱼桶满")
         || (normalized.contains("鱼桶") && normalized.contains("无法钓"))
         || (normalized.contains("满") && normalized.contains("无法钓"))
+        || {
+            let lower = normalized.to_lowercase();
+            lower.contains("bucket")
+                && (lower.contains("full") || lower.contains("cannot fish") || lower.contains("can't fish"))
+        }
+}
+
+fn is_cjk(c: char) -> bool {
+    matches!(c, '\u{4e00}'..='\u{9fa5}')
+}
+
+fn normalize_ascii_words(text: &str) -> String {
+    let mut out = String::new();
+    let mut pending_space = false;
+    for ch in text.chars() {
+        if ch.is_ascii_alphanumeric() {
+            if pending_space && !out.is_empty() {
+                out.push(' ');
+            }
+            pending_space = false;
+            out.push(ch.to_ascii_lowercase());
+        } else {
+            pending_space = true;
+        }
+    }
+    out
+}
+
+fn remove_phrase(text: &str, phrase: &str) -> String {
+    if phrase.is_empty() {
+        return text.to_string();
+    }
+    if phrase.is_ascii() {
+        let pat = format!(r"(?i)\b{}\b", regex::escape(phrase));
+        if let Ok(re) = RegexBuilder::new(&pat).build() {
+            return re.replace_all(text, " ").to_string();
+        }
+        return text.to_string();
+    }
+    text.replace(phrase, " ")
+}
+
+fn find_quality_in_text(text: &str) -> (String, Option<String>) {
+    let cjk_compact: String = text.chars().filter(|c| is_cjk(*c)).collect();
+    const CN: &[(&str, &str)] = &[
+        ("标准", "标准"),
+        ("標準", "标准"),
+        ("普通", "标准"),
+        ("常见", "标准"),
+        ("常見", "标准"),
+        ("非凡", "非凡"),
+        ("不寻常", "非凡"),
+        ("不尋常", "非凡"),
+        ("稀有", "稀有"),
+        ("稀少", "稀有"),
+        ("史诗", "史诗"),
+        ("史詩", "史诗"),
+        ("传说", "传奇"),
+        ("傳說", "传奇"),
+        ("传奇", "传奇"),
+        ("傳奇", "传奇"),
+    ];
+    for (alias, canonical) in CN {
+        if cjk_compact.contains(alias) {
+            return (canonical.to_string(), Some(alias.to_string()));
+        }
+    }
+    let ascii_spaced = format!(" {} ", normalize_ascii_words(text));
+    const EN: &[(&str, &str)] = &[
+        ("standard", "标准"),
+        ("common", "标准"),
+        ("uncommon", "非凡"),
+        ("rare", "稀有"),
+        ("epic", "史诗"),
+        ("legendary", "传奇"),
+        ("mythic", "传奇"),
+    ];
+    for (alias, canonical) in EN {
+        if ascii_spaced.contains(&format!(" {} ", alias)) {
+            return (canonical.to_string(), Some(alias.to_string()));
+        }
+    }
+    ("标准".to_string(), None)
 }
 
 fn similarity(a: &str, b: &str) -> f64 {

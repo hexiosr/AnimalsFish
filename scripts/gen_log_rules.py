@@ -1,4 +1,4 @@
-"""生成前端英文日志翻译表 frontend/i18n-log-en.js。
+"""生成前端英文日志翻译表 frontend/generated/i18n-log-en.js。
 
 Rust 侧日志由 format! 生成（中文 + 变量），前端无法用整句词表翻译。
 这里把 Rust 日志模板逐条登记为「中文模板 -> 英文模板」：
@@ -11,7 +11,7 @@ Rust 侧日志由 format! 生成（中文 + 变量），前端无法用整句词
 import json, pathlib, re
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-OUT = ROOT / "frontend" / "i18n-log-en.js"
+OUT = ROOT / "frontend" / "generated" / "i18n-log-en.js"
 
 FIXED = {
     # worker.rs
@@ -45,6 +45,7 @@ FIXED = {
     "更新已下载，正在重启并应用更新...": "Update downloaded; restarting to apply...",
     "未找到游戏窗口，请先打开游戏窗口再启动自动化。": "Game window not found. Open the game before starting automation.",
     "未找到游戏窗口，请先打开游戏窗口后再启动。": "Game window not found. Open the game before starting.",
+    "游戏窗口不在前台，未启动钓鱼。": "Game window is not in the foreground; not starting fishing.",
     "未能识别当前钓鱼状态，重新寻找抛竿提示。": "Could not detect the current fishing state; looking for the cast prompt again.",
     "未采集到有效渔获快照，回退到同步识别。": "No valid catch snapshot captured; falling back to synchronous OCR.",
     "检测到'收起'按钮，判定为上鱼成功。": "'Collect' button detected — fish caught.",

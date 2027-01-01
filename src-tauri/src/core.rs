@@ -3,7 +3,7 @@ use crate::model::{CatchHistory, CatchHistoryView, ConfigData, local_date_key};
 use crate::ocr::OcrEngine;
 use crate::vision::{self, Vision};
 use serde_json::json;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
@@ -26,6 +26,8 @@ pub struct AppCore {
     pub gamepad_capture: AtomicBool,
     pub catch_history: Mutex<CatchHistory>,
     pub update_cancel: AtomicBool,
+    /// 拆分日志窗口时从主窗口带过来的已运行时长（毫秒），用于状态胶囊计时衔接。
+    pub log_elapsed_ms: AtomicU64,
 }
 
 impl AppCore {
@@ -60,6 +62,7 @@ impl AppCore {
             gamepad_capture: AtomicBool::new(false),
             catch_history: Mutex::new(CatchHistory::load()),
             update_cancel: AtomicBool::new(false),
+            log_elapsed_ms: AtomicU64::new(0),
         })
     }
 
@@ -68,8 +71,8 @@ impl AppCore {
         CatchHistoryView {
             today: local_date_key(),
             days: history.days.clone(),
-            max_weights: history.max_weights.clone(),
-            selected_qualities: history.selected_qualities.clone(),
+            quality_records: history.quality_records.clone(),
+            cleared_fish: history.cleared_fish.clone(),
         }
     }
 
@@ -84,10 +87,10 @@ impl AppCore {
         let _ = self.app.emit("catch-history", payload);
     }
 
-    pub fn set_fish_max_weight(&self, fish_name: &str, weight: f64) -> Option<CatchHistoryView> {
+    pub fn set_fish_max_weight(&self, fish_name: &str, quality: &str, weight: f64) -> Option<CatchHistoryView> {
         let payload = {
             let mut history = self.catch_history.lock().unwrap();
-            if !history.set_max_weight(fish_name, weight) {
+            if !history.set_max_weight(fish_name, quality, weight) {
                 return None;
             }
             Self::history_view(&history)
@@ -218,31 +221,24 @@ impl AppCore {
         }
     }
 
-    pub fn activate_game_window(&self) -> bool {
-        #[cfg(windows)]
-        unsafe {
-            use windows::Win32::UI::WindowsAndMessaging::{SetForegroundWindow, ShowWindow, SW_RESTORE};
-            let hwnd = vision::find_game_window();
-            if hwnd.0.is_null() {
-                return false;
-            }
-            let _ = ShowWindow(hwnd, SW_RESTORE);
-            let ok = SetForegroundWindow(hwnd).as_bool();
-            ok
-        }
-        #[cfg(not(windows))]
-        false
-    }
-
     pub fn toggle_script(&self) {
         if self.exiting.load(Ordering::SeqCst) {
             return;
         }
         if self.paused.load(Ordering::SeqCst) {
-            // 启动前先检查游戏窗口，找不到就不进入运行状态、不触发后续检测。
-            if self.vision.refresh_window().hwnd == 0 {
+            // 启动前检查游戏窗口；窗口不在前台时不响应快捷键，避免在别的程序里误触。
+            let m = self.vision.refresh_window();
+            if m.hwnd == 0 {
                 self.set_status("未找到游戏窗口");
                 self.log("未找到游戏窗口，请先打开游戏窗口后再启动。");
+                return;
+            }
+            if m.width <= 0
+                || m.height <= 0
+                || crate::vision::game_window_has_focus(&m) != Some(true)
+            {
+                self.set_status("游戏窗口不在前台");
+                self.log("游戏窗口不在前台，未启动钓鱼。");
                 return;
             }
             self.focus_auto_paused.store(false, Ordering::SeqCst);
@@ -251,14 +247,8 @@ impl AppCore {
             self.set_status("运行中");
             if self.first_start.swap(false, Ordering::SeqCst) {
                 self.log("开始自动化钓鱼...");
-                if self.activate_game_window() {
-                    self.log("已激活游戏窗口");
-                }
             } else {
                 self.log("自动化已恢复。");
-                if self.activate_game_window() {
-                    self.log("已激活游戏窗口");
-                }
             }
         } else {
             self.pause(None);

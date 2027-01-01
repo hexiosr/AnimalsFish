@@ -2,9 +2,12 @@
 node_modules/
 dist/
 src-tauri/target/
-src-tauri/gen/schemas/
+src-tauri/gen/
 
 # 日志与临时文件
 *.log
 .DS_Store
 Thumbs.db
+# Python 缓存
+__pycache__/
+*.pyc
