@@ -1,5 +1,29 @@
 (() => {
   const $ = (id) => document.getElementById(id);
+  let invoke;
+  let listen;
+  let logs = [];
+  let pinned = false;
+
+  function call(cmd, args) {
+    return invoke(cmd, args || {});
+  }
+
+  function effectiveTheme(mode) {
+    if (mode === 'Dark') return 'dark';
+    if (mode === 'Light') return 'light';
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+
+  function applyTheme(mode) {
+    document.documentElement.dataset.theme = effectiveTheme(mode || 'Light');
+  }
+
+  function applyLanguage(mode) {
+    const lang = mode === 'traditional' || mode === 'english' ? mode : 'simplified';
+    if (window.I18N) window.I18N.setMode(lang);
+  }
+
   // 日志行的拆分、分类与 DOM 生成见 log-shared.js（与主窗口共用）。
   const createLogNode = (message) => window.LogShared.createLogNode(message);
 
