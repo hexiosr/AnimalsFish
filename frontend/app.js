@@ -1656,10 +1656,12 @@ function renderCalendar() {
   }
   pop.innerHTML = `
     <div class="calendar-head">
+      <button class="calendar-nav calendar-month-nav" type="button" data-cal-month-step="-1" aria-label="${T('上个月', 'Previous month')}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg></button>
       <div class="calendar-title-group">
         <button class="calendar-year-btn${state.calendarYearOpen ? ' open' : ''}" type="button" data-cal-year-toggle aria-expanded="${state.calendarYearOpen ? 'true' : 'false'}" data-tip="选择年份">${yearCellLabel(year)}<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
         <button class="calendar-year-btn${state.calendarMonthOpen ? ' open' : ''}" type="button" data-cal-month-toggle aria-expanded="${state.calendarMonthOpen ? 'true' : 'false'}" data-tip="选择月份">${monthCellLabel(month)}<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
       </div>
+      <button class="calendar-nav calendar-month-nav" type="button" data-cal-month-step="1" aria-label="${T('下个月', 'Next month')}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button>
     </div>
     ${state.calendarYearOpen ? renderCalendarYearPanel(year) : state.calendarMonthOpen ? renderCalendarMonthPanel(month) : `
     <div class="calendar-weekdays">${(isEnLang() ? EN_WEEKDAYS : ['一', '二', '三', '四', '五', '六', '日']).map((d) => `<span>${d}</span>`).join('')}</div>
@@ -2054,6 +2056,19 @@ function bindStaticEvents() {
     setCalendarOpen(!!open);
   });
   $('calendarPopover')?.addEventListener('click', (e) => {
+    const monthStep = e.target.closest('[data-cal-month-step]');
+    if (monthStep) {
+      const mk = /^\d{4}-\d{2}$/.test(state.calendarMonth || '') ? state.calendarMonth : getTodayKey().slice(0, 7);
+      let [year, month] = mk.split('-').map(Number);
+      const total = year * 12 + (month - 1) + (Number(monthStep.dataset.calMonthStep) || 0);
+      const nextYear = Math.floor(total / 12);
+      const nextMonth = ((total % 12) + 12) % 12 + 1;
+      state.calendarMonth = `${nextYear}-${pad2(nextMonth)}`;
+      state.calendarYearOpen = false;
+      state.calendarMonthOpen = false;
+      renderCalendar();
+      return;
+    }
     const yearToggle = e.target.closest('[data-cal-year-toggle]');
     if (yearToggle) {
       const mk = /^\d{4}-\d{2}$/.test(state.calendarMonth || '') ? state.calendarMonth : getTodayKey().slice(0, 7);
