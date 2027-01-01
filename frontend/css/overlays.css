@@ -546,7 +546,7 @@ html[data-theme="dark"] .toast.quality-tone.all { color: #FFC934; }
   padding: 0 14px;
 }
 
-.update-modal-title {
-  /* 更新弹窗标题沿用 .modal h3 排版 */
+.modal h3.update-modal-title {
+  color: var(--md-error);
 }
 
