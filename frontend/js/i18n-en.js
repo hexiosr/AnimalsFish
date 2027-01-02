@@ -422,6 +422,7 @@ window.__I18N_EN__ = {
   // 状态栏（Rust 推送的状态文本）
   '抛竿阶段': 'Casting',
   '等待咬钩': 'Waiting for bite',
+  '超时收线': 'Reeling in on timeout',
   '上鱼了! 开始收竿!': 'Fish on! Reeling in',
   '鱼跑了!': 'It got away!',
   '记录渔获(后台)': 'Recording catch',

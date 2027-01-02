@@ -56,6 +56,10 @@ window.__I18N_LOG_EN__ = {
     "游戏窗口已恢复，继续检测弹窗。": "Game window restored; checking popups again.",
     "游戏窗口超过 1 分钟未恢复焦点，已取消自动恢复，请手动启动。": "Game window unfocused for over 1 minute; auto-resume cancelled, start manually.",
     "等待咬钩期间检测到抛竿提示，判定鱼线已收回，重新准备下一竿。": "Cast prompt appeared while waiting for a bite — line reeled in, preparing the next cast.",
+    "等待咬钩超时，开始收线，等待抛竿提示出现...": "Wait-for-bite timed out; reeling in and waiting for the cast prompt...",
+    "等待识别鱼饵数量期间抛竿提示消失，重新寻找抛竿提示。": "Cast prompt disappeared while reading the bait count; looking for the cast prompt again.",
+    "收线完成，检测到抛竿提示，准备重新抛竿。": "Line reeled in; cast prompt detected, preparing to cast again.",
+    "收线超时，未检测到抛竿提示。": "Reel-in timed out: cast prompt not detected.",
     "等待弹窗清除超时": "Timed out waiting for the popup to clear",
     "等待鱼饵数量减少...": "Waiting for the bait count to drop...",
     "脚本已暂停，状态已重置，已松开鼠标。": "Script paused; state reset and mouse released.",
@@ -65,7 +69,6 @@ window.__I18N_LOG_EN__ = {
     "警告: 渔获弹窗可能未完全关闭，继续下一轮": "Warning: catch popup may not be fully closed; continuing anyway",
     "达到最大拉竿次数，仍未检测到星星。": "Reached the max reel attempts without seeing the success star.",
     "进入收放线循环...": "Entering the reel/release loop...",
-    "连续 2 轮未找到抛竿提示，已自动暂停。请检查是否在钓鱼点、游戏窗口是否正常。": "No cast prompt for 2 rounds in a row; paused. Check that you're at a fishing spot and the game window is fine.",
     "连续 3 次抛竿未生效，请检查鱼桶是否已满、鱼饵或游戏状态。": "3 casts had no effect; check the fish bucket, bait and game state.",
     "连续丢失张力识别结果（指针或危险区），切换到安全放线。": "Lost tension readings repeatedly (pointer or danger zone); releasing the line safely.",
     "钓鱼配置已保存。": "Fishing settings saved.",
@@ -152,6 +155,10 @@ window.__I18N_LOG_EN__ = {
     [
       "^(.+?)已恢复，继续钓鱼。$",
       "$1 recovered, continuing to fish."
+    ],
+    [
+      "^警告:\\ 抛竿前无法识别鱼饵数量（连续第\\ (.+?)/(.+?)\\ 次），跳过鱼饵基准直接抛竿，等待咬钩阶段会自动重试获取基准。$",
+      "Warning: bait count unreadable before casting (consecutive attempt $1/$2); casting without a baseline and retrying during wait-for-bite."
     ],
     [
       "^(.+?)过程中检测到加时/AFK弹窗，等待处理\\.\\.\\.$",

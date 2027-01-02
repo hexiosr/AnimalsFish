@@ -12,14 +12,24 @@ enum State {
     ReelingIn,
 }
 
+/// 单轮寻找抛竿提示的扫描时长（秒）；找不到就回到主循环继续重试，不自动暂停（同原版）。
+const CAST_PROMPT_SCAN_SECS: f64 = 10.0;
+/// 等待咬钩 60 秒仍未咬钩后主动收线，最多按住收线多久（秒）。
+const REEL_BACK_TIMEOUT_SECS: f64 = 20.0;
+/// 抛竿前读取鱼饵数量的最大重试次数（每次间隔 200ms）。
+const BAIT_READ_MAX_ATTEMPTS: u32 = 30;
+/// 连续多少次以“未知鱼饵数量”兜底抛竿后仍读不到鱼饵数量，才放弃并暂停。
+const UNKNOWN_BAIT_CAST_LIMIT: u32 = 3;
+
 struct Fisher {
     core: Arc<AppCore>,
     state: State,
     waiting_bait: Option<i32>,
     last_reel_success: Option<String>,
     cast_no_effect_streak: u32,
+    /// 连续以“未知鱼饵数量(-1)”兜底抛竿的次数，成功读到鱼饵数量后清零。
+    bait_unknown_cast_streak: u32,
     pending_gamepad_reel_prime: bool,
-    cast_prompt_missing_started: Option<Instant>,
     round_catch_count: u32,
 }
 
@@ -30,8 +40,8 @@ pub fn run_worker_loop(core: Arc<AppCore>) {
         waiting_bait: None,
         last_reel_success: None,
         cast_no_effect_streak: 0,
+        bait_unknown_cast_streak: 0,
         pending_gamepad_reel_prime: false,
-        cast_prompt_missing_started: None,
         round_catch_count: 0,
     };
     // Wait until the user resumes for the first time (and keep waiting while paused).
@@ -97,7 +107,6 @@ impl Fisher {
         self.waiting_bait = None;
         self.state = State::FindingPrompt;
         self.cast_no_effect_streak = 0;
-        self.cast_prompt_missing_started = None;
     }
 
     fn restore_state_after_resume(&mut self) {
@@ -340,7 +349,7 @@ impl Fisher {
 
     // ---------------- cast ----------------
     fn get_initial_bait_for_cast(&mut self) -> Option<i32> {
-        for _ in 0..10 {
+        for attempt in 0..BAIT_READ_MAX_ATTEMPTS {
             if self.core.exiting.load(Ordering::SeqCst) {
                 return None;
             }
@@ -355,13 +364,29 @@ impl Fisher {
             }
             if let Some(bait) = self.read_initial_bait() {
                 self.core.log(format!("[调试] 抛竿前鱼饵数量: {bait}"));
+                self.bait_unknown_cast_streak = 0;
                 return Some(bait);
+            }
+            // 多次读不到时若抛竿提示已消失（角色离开/界面变化），交回主循环重新判断，不在这里暂停
+            if attempt >= 3 && !(self.find_any_prompt("cast_rod") || self.find_any_prompt("cast_rod_ice")) {
+                self.core.log("等待识别鱼饵数量期间抛竿提示消失，重新寻找抛竿提示。");
+                return None;
             }
             self.msleep(200);
         }
-        self.core.log("错误: 抛竿前无法获取鱼饵数量。");
-        self.pause_with("无法识别鱼饵数量");
-        None
+        // 兜底：不因读不到鱼饵数量直接暂停，以“未知鱼饵数量(-1)”继续抛竿，等待咬钩阶段再自动获取基准
+        self.bait_unknown_cast_streak = self.bait_unknown_cast_streak.saturating_add(1);
+        if self.bait_unknown_cast_streak >= UNKNOWN_BAIT_CAST_LIMIT {
+            self.bait_unknown_cast_streak = 0;
+            self.core.log("错误: 抛竿前无法获取鱼饵数量。");
+            self.pause_with("无法识别鱼饵数量");
+            return None;
+        }
+        self.core.log(format!(
+            "警告: 抛竿前无法识别鱼饵数量（连续第 {}/{} 次），跳过鱼饵基准直接抛竿，等待咬钩阶段会自动重试获取基准。",
+            self.bait_unknown_cast_streak, UNKNOWN_BAIT_CAST_LIMIT
+        ));
+        Some(-1)
     }
 
     fn verify_cast_success(&mut self, key: &str, found_region: &str, initial_bait: i32) -> (bool, bool, bool) {
@@ -480,13 +505,10 @@ impl Fisher {
         if self.core.exiting.load(Ordering::SeqCst) {
             return false;
         }
-        if self.cast_prompt_missing_started.is_none() {
-            self.cast_prompt_missing_started = Some(Instant::now());
-        }
         self.core.set_status("抛竿阶段");
         self.core.log("正在寻找抛竿提示...");
         let start = Instant::now();
-        let timeout = 10.0f64;
+        let timeout = CAST_PROMPT_SCAN_SECS;
         let mut start = start;
         while start.elapsed().as_secs_f64() < timeout {
             if !self.core.is_active() {
@@ -497,7 +519,6 @@ impl Fisher {
                 return false;
             }
             if self.handle_runtime_popup("抛竿阶段", 0.8) {
-                self.cast_prompt_missing_started = Some(Instant::now());
                 start = Instant::now();
                 continue;
             }
@@ -511,7 +532,6 @@ impl Fisher {
                 }
             }
             if let Some((key, found_region)) = found {
-                self.cast_prompt_missing_started = None;
                 self.core.log("检测到抛竿提示, 准备抛竿。");
                 let Some(initial_bait) = self.get_initial_bait_for_cast() else {
                     return false;
@@ -540,15 +560,8 @@ impl Fisher {
             }
             self.msleep(200);
         }
-        if self
-            .cast_prompt_missing_started
-            .map(|t| t.elapsed().as_secs_f64() >= 20.0)
-            .unwrap_or(false)
-        {
-            self.core.log("连续 2 轮未找到抛竿提示，已自动暂停。请检查是否在钓鱼点、游戏窗口是否正常。");
-            self.pause_with("未找到抛竿提示");
-            return false;
-        }
+        // 与原版一致：一轮找不到抛竿提示不自动暂停，回到主循环继续重试；
+        // 玩家离开（失焦暂停、WASD/摇杆持续移动暂停）仍由对应机制负责暂停。
         self.core.log("抛竿超时, 未找到抛竿提示。");
         false
     }
@@ -570,9 +583,12 @@ impl Fisher {
     }
 
     fn get_initial_bait_for_bite(&mut self) -> Option<i32> {
+        // 只有真实的鱼饵数量才直接沿用；-1 表示抛竿前没读到，进入下面的重试流程再试
         if let Some(b) = self.waiting_bait.take() {
-            self.core.log(format!("初始鱼饵数量: {b}"));
-            return Some(b);
+            if b >= 0 {
+                self.core.log(format!("初始鱼饵数量: {b}"));
+                return Some(b);
+            }
         }
         self.core.log("抛竿阶段未获取到鱼饵数量，尝试重新获取...");
         for attempt in 0..10 {
@@ -590,6 +606,7 @@ impl Fisher {
             }
             if let Some(b) = self.read_initial_bait() {
                 self.core.log(format!("初始鱼饵数量: {b}"));
+                self.bait_unknown_cast_streak = 0;
                 return Some(b);
             }
             if attempt > 0 && attempt % 3 == 0 {
@@ -635,6 +652,7 @@ impl Fisher {
                 if initial_bait == -1 {
                     initial_bait = cur;
                     last_known_bait = cur;
+                    self.bait_unknown_cast_streak = 0;
                     self.core.log(format!("已获取基准鱼饵数量: {initial_bait}"));
                     self.msleep(50);
                     continue;
@@ -701,7 +719,46 @@ impl Fisher {
             "等待咬钩超时（60 秒）。最后已知鱼饵: {}, 初始: {}",
             last_known_bait, initial_bait
         ));
+        if !self.core.is_active() {
+            return false;
+        }
+        // 超时后不被动干等：直接收线，直到抛竿提示重新出现；返回 false 让主循环回到抛竿流程重新抛竿。
+        self.reel_back_until_cast_prompt();
         false
+    }
+
+    /// 等待咬钩超时后的主动收线：按住左键收线，直到画面上重新出现抛竿提示。
+    fn reel_back_until_cast_prompt(&mut self) -> bool {
+        self.core.set_status("超时收线");
+        self.core.log("等待咬钩超时，开始收线，等待抛竿提示出现...");
+        let mut start = Instant::now();
+        input::mouse_down_left();
+        loop {
+            if !self.core.is_active() {
+                input::mouse_up_left();
+                return false;
+            }
+            // 收线过程中弹出加时/AFK 弹窗：先松开鼠标交给弹窗服务处理，清除后继续收线。
+            if self.handle_runtime_popup("超时收线", 0.8) {
+                if !self.core.is_active() {
+                    return false;
+                }
+                input::mouse_down_left();
+                start = Instant::now();
+                continue;
+            }
+            if self.find_any_prompt("cast_rod") || self.find_any_prompt("cast_rod_ice") {
+                input::mouse_up_left();
+                self.core.log("收线完成，检测到抛竿提示，准备重新抛竿。");
+                return true;
+            }
+            if start.elapsed().as_secs_f64() >= REEL_BACK_TIMEOUT_SECS {
+                input::mouse_up_left();
+                self.core.log("收线超时，未检测到抛竿提示。");
+                return false;
+            }
+            self.msleep(50);
+        }
     }
 
     // ---------------- reel in ----------------

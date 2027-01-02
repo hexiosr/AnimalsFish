@@ -411,7 +411,8 @@ impl AppCore {
     }
 
     pub fn start_background(self: &Arc<Self>) {
-        // 弹窗处理服务：运行中检测弹窗与焦点；因失焦暂停时等待焦点回到游戏并自动恢复
+        // 弹窗处理服务：与原版一致，不论脚本运行还是暂停（手动/失焦/移动/失败）都持续检测并点击加时/AFK 弹窗；
+        // 同时负责运行中失焦自动暂停、以及失焦暂停后 1 分钟内回到游戏自动恢复。
         {
             let core = self.clone();
             std::thread::spawn(move || {
@@ -419,46 +420,11 @@ impl AppCore {
                 let mut minimized_logged = false;
                 let mut focus_regain_since: Option<Instant> = None;
                 while !core.exiting.load(Ordering::SeqCst) {
-                    if !core.is_active() {
-                        minimized_logged = false;
-                        if core.focus_auto_paused.load(Ordering::SeqCst) {
-                            let m = core.vision.refresh_window();
-                            let focused = m.hwnd != 0
-                                && m.width > 0
-                                && m.height > 0
-                                && crate::vision::game_window_has_focus(&m) == Some(true);
-                            if focused {
-                                if focus_regain_since.is_none() {
-                                    if core.focus_resume_timed_out() {
-                                        core.cancel_focus_auto_resume();
-                                        continue;
-                                    }
-                                    focus_regain_since = Some(Instant::now());
-                                }
-                                let since = focus_regain_since.unwrap();
-                                if since.elapsed() >= Duration::from_millis(300) {
-                                    focus_regain_since = None;
-                                    core.resume_from_focus();
-                                    continue;
-                                }
-                                std::thread::sleep(Duration::from_millis(80));
-                                continue;
-                            }
-                            focus_regain_since = None;
-                            if core.focus_resume_timed_out() {
-                                core.cancel_focus_auto_resume();
-                                continue;
-                            }
-                        }
-                        focus_regain_since = None;
-                        std::thread::sleep(Duration::from_millis(150));
-                        continue;
-                    }
-                    focus_regain_since = None;
                     let m = core.vision.refresh_window();
                     if m.hwnd == 0 {
                         minimized_logged = false;
-                        std::thread::sleep(Duration::from_millis(1000));
+                        focus_regain_since = None;
+                        std::thread::sleep(Duration::from_millis(500));
                         continue;
                     }
                     if m.width <= 0 || m.height <= 0 {
@@ -466,6 +432,7 @@ impl AppCore {
                             core.log("检测到游戏窗口最小化，已暂停检测，等待窗口恢复...");
                             minimized_logged = true;
                         }
+                        focus_regain_since = None;
                         std::thread::sleep(Duration::from_millis(1000));
                         continue;
                     }
@@ -473,10 +440,40 @@ impl AppCore {
                         core.log("游戏窗口已恢复，继续检测弹窗。");
                         minimized_logged = false;
                     }
-                    if crate::vision::game_window_has_focus(&m) == Some(false) {
-                        core.pause_focus_lost();
-                        continue;
+
+                    // 焦点相关：运行中失焦自动暂停；失焦暂停后 1 分钟内回到游戏自动恢复
+                    let focused = crate::vision::game_window_has_focus(&m) == Some(true);
+                    if core.is_active() {
+                        focus_regain_since = None;
+                        if !focused {
+                            core.pause_focus_lost();
+                        }
+                    } else if core.focus_auto_paused.load(Ordering::SeqCst) {
+                        if focused {
+                            if focus_regain_since.is_none() {
+                                if core.focus_resume_timed_out() {
+                                    core.cancel_focus_auto_resume();
+                                } else {
+                                    focus_regain_since = Some(Instant::now());
+                                }
+                            }
+                            if let Some(since) = focus_regain_since {
+                                if since.elapsed() >= Duration::from_millis(300) {
+                                    focus_regain_since = None;
+                                    core.resume_from_focus();
+                                }
+                            }
+                        } else {
+                            focus_regain_since = None;
+                            if core.focus_resume_timed_out() {
+                                core.cancel_focus_auto_resume();
+                            }
+                        }
+                    } else {
+                        focus_regain_since = None;
                     }
+
+                    // 弹窗检测与点击不依赖脚本是否暂停，也不要求游戏窗口在前台（与原版一致）
                     if core.vision.find_popup_exclamation(0.7).is_some() {
                         core.log("检测到弹窗（加时/AFK），正在处理...");
                         let enable_jiashi = core.config.lock().unwrap().global_settings.enable_jiashi;

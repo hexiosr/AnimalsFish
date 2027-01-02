@@ -2,7 +2,7 @@ use once_cell::sync::OnceCell;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HMODULE, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -45,6 +45,13 @@ static KB_CTX: OnceCell<HookCtx> = OnceCell::new();
 static MOUSE_CTX: OnceCell<HookCtx> = OnceCell::new();
 static PRESSED_KEYS: OnceCell<Mutex<HashSet<u32>>> = OnceCell::new();
 static MODS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// WASD / 手柄左摇杆持续移动超过该秒数才判定为“角色可能移动”并暂停，避免误触或短暂拨动摇杆立即暂停。
+pub const MOVE_PAUSE_HOLD_SECS: f64 = 3.0;
+/// WASD 持续按住状态：(开始按住的时刻, 是否已经触发过停止事件)。
+static MOVE_HOLD: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+
+const MOVE_KEYS: [u32; 4] = [0x57, 0x41, 0x53, 0x44]; // W A S D
 
 const MOD_CTRL: u32 = 1;
 const MOD_ALT: u32 = 2;
@@ -179,8 +186,12 @@ unsafe extern "system" fn keyboard_hook(ncode: i32, wparam: WPARAM, lparam: LPAR
                         let handled = vk_to_name(vk)
                             .map(|name| check_hotkey(&cfg, mods, &name, &ctx.emit))
                             .unwrap_or(false);
-                        if !handled && matches!(vk, 0x57 | 0x41 | 0x53 | 0x44) {
-                            (ctx.emit)(InputEvent::MoveInput);
+                        if !handled && MOVE_KEYS.contains(&vk) {
+                            // 不立即暂停：记录按住起点，持续超过阈值后由监控线程触发
+                            let mut hold = MOVE_HOLD.lock().unwrap();
+                            if hold.is_none() {
+                                *hold = Some((Instant::now(), false));
+                            }
                         }
                     }
                 }
@@ -194,7 +205,14 @@ unsafe extern "system" fn keyboard_hook(ncode: i32, wparam: WPARAM, lparam: LPAR
                 if bit != 0 {
                     MODS.fetch_and(!bit, Ordering::SeqCst);
                 } else {
-                    pressed.lock().unwrap().remove(&vk);
+                    let mut guard = pressed.lock().unwrap();
+                    guard.remove(&vk);
+                    // 所有 WASD 都已松开才清除按住计时；多个方向键之间切换保持连续计时
+                    if MOVE_KEYS.contains(&vk) && !MOVE_KEYS.iter().any(|k| guard.contains(k)) {
+                        if let Ok(mut hold) = MOVE_HOLD.lock() {
+                            *hold = None;
+                        }
+                    }
                 }
             }
         }
@@ -225,8 +243,28 @@ unsafe extern "system" fn mouse_hook(ncode: i32, wparam: WPARAM, lparam: LPARAM)
 }
 
 pub fn start_hooks(cfg: CfgFn, emit: EmitFn) {
+    let emit_move = emit.clone();
     let _ = KB_CTX.set(HookCtx { cfg: cfg.clone(), emit: emit.clone() });
     let _ = MOUSE_CTX.set(HookCtx { cfg, emit });
+    // WASD 持续按住超过阈值才触发“角色可能移动”，短按/误触不暂停
+    std::thread::spawn(move || loop {
+        let fire = match MOVE_HOLD.lock() {
+            Ok(mut hold) => match hold.as_mut() {
+                Some((since, emitted))
+                    if !*emitted && since.elapsed().as_secs_f64() >= MOVE_PAUSE_HOLD_SECS =>
+                {
+                    *emitted = true;
+                    true
+                }
+                _ => false,
+            },
+            Err(_) => false,
+        };
+        if fire {
+            emit_move(InputEvent::MoveInput);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    });
     std::thread::spawn(|| unsafe {
         let hmod = GetModuleHandleW(None).unwrap_or(HMODULE(std::ptr::null_mut()));
         let _hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook), hmod, 0);
@@ -316,7 +354,22 @@ pub fn start_gamepad(shared: Arc<GamepadShared>, emit: EmitFn) {
         let mut held: Option<String> = None;
         let mut left_x = 0.0f32;
         let mut left_y = 0.0f32;
-        let mut left_stick_moving = false;
+        // 左摇杆持续推离中心超过阈值才触发暂停；开始推动的时刻 + 是否已触发
+        let mut left_stick_since: Option<Instant> = None;
+        let mut left_stick_emitted = false;
+        let update_left_stick = |moving: bool,
+                                 since: &mut Option<Instant>,
+                                 emitted: &mut bool| {
+            if moving {
+                if since.is_none() {
+                    *since = Some(Instant::now());
+                    *emitted = false;
+                }
+            } else {
+                *since = None;
+                *emitted = false;
+            }
+        };
         loop {
             while let Some(ev) = gilrs.next_event() {
                 use gilrs::EventType::*;
@@ -324,18 +377,12 @@ pub fn start_gamepad(shared: Arc<GamepadShared>, emit: EmitFn) {
                     AxisChanged(gilrs::Axis::LeftStickX, value, _) => {
                         left_x = value;
                         let moving = left_x * left_x + left_y * left_y > 0.35 * 0.35;
-                        if moving && !left_stick_moving {
-                            emit(InputEvent::MoveInput);
-                        }
-                        left_stick_moving = moving;
+                        update_left_stick(moving, &mut left_stick_since, &mut left_stick_emitted);
                     }
                     AxisChanged(gilrs::Axis::LeftStickY, value, _) => {
                         left_y = value;
                         let moving = left_x * left_x + left_y * left_y > 0.35 * 0.35;
-                        if moving && !left_stick_moving {
-                            emit(InputEvent::MoveInput);
-                        }
-                        left_stick_moving = moving;
+                        update_left_stick(moving, &mut left_stick_since, &mut left_stick_emitted);
                     }
                     ButtonPressed(btn, _) => {
                         let Some(name) = map_button(btn) else { continue };
@@ -368,6 +415,12 @@ pub fn start_gamepad(shared: Arc<GamepadShared>, emit: EmitFn) {
                         }
                     }
                     _ => {}
+                }
+            }
+            if let Some(since) = left_stick_since {
+                if !left_stick_emitted && since.elapsed().as_secs_f64() >= MOVE_PAUSE_HOLD_SECS {
+                    left_stick_emitted = true;
+                    emit(InputEvent::MoveInput);
                 }
             }
             std::thread::sleep(Duration::from_millis(8));
