@@ -270,9 +270,17 @@ html[data-theme="dark"] .codex-page .book-progress-fill {
 }
 
 .codex-page .book-stat b {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font: 700 12px/1 var(--md-font);
   color: var(--text-strong);
   font-variant-numeric: tabular-nums;
+}
+
+.codex-page .book-stat .book-coin-icon {
+  width: 14px;
+  height: 14px;
 }
 
 .codex-page .codex-book-left .codex-day-summary {
@@ -292,8 +300,6 @@ html[data-theme="dark"] .codex-page .book-progress-fill {
   overflow-y: auto;
   overflow-x: hidden;
   padding: 1px 5px 3px 1px;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(59, 130, 246, 0.42) transparent;
 }
 
 .codex-page .codex-grid::-webkit-scrollbar {
@@ -301,9 +307,19 @@ html[data-theme="dark"] .codex-page .book-progress-fill {
   height: 6px;
 }
 
+.codex-page .codex-grid::-webkit-scrollbar-track {
+  background: transparent;
+}
+
 .codex-page .codex-grid::-webkit-scrollbar-thumb {
   border-radius: 999px;
   background: rgba(59, 130, 246, 0.38);
+}
+
+.codex-page .codex-grid::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .codex-page .codex-grid .codex-empty {
@@ -311,7 +327,7 @@ html[data-theme="dark"] .codex-page .book-progress-fill {
 }
 
 .codex-page .codex-fish-card {
-  height: 190px;
+  height: 184px;
   padding: 7px 8px 6px;
   display: flex;
   flex-direction: column;
@@ -353,7 +369,7 @@ html[data-theme="dark"] .codex-page .codex-fish-card.selected.caught {
   height: 98px;
   flex: 0 0 98px;
   min-height: 0;
-  margin-top: 8px;
+  margin-top: 6px;
   align-items: center;
   justify-content: center;
 }
@@ -366,7 +382,7 @@ html[data-theme="dark"] .codex-page .codex-fish-card.selected.caught {
 }
 
 .codex-page .codex-fish-card .fish-name-row {
-  margin-top: 3px;
+  margin-top: 2px;
 }
 
 .codex-page .codex-fish-card .fish-name {
@@ -375,7 +391,7 @@ html[data-theme="dark"] .codex-page .codex-fish-card.selected.caught {
 }
 
 .codex-page .codex-fish-card .fish-conditions {
-  margin-top: 2px;
+  margin-top: 1px;
   gap: 1px;
 }
 
@@ -966,6 +982,10 @@ html[data-theme="dark"] .codex-page .book-map-eye:hover {
   align-items: stretch;
 }
 
+.codex-page .book-detail.is-day-view .book-bottom-row {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .codex-page .book-bottom-row .book-info-card {
   min-width: 0;
   min-height: 38px;
@@ -997,7 +1017,7 @@ html[data-theme="dark"] .codex-page .book-map-eye:hover {
   min-width: 0;
   display: inline-flex;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: center;
   gap: 4px;
 }
 
@@ -1023,7 +1043,7 @@ html[data-theme="dark"] .codex-page .book-map-eye:hover {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  text-align: left;
+  text-align: center;
 }
 
 .codex-page .book-desc-card {

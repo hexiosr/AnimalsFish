@@ -92,6 +92,10 @@ pub struct CodexStatsView {
     pub value1: String,
     pub label2: String,
     pub value2: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label3: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value3: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -480,6 +484,53 @@ fn format_date_label(date: &str) -> String {
     date.to_string()
 }
 
+fn parse_price_range(raw: &str) -> Option<(i64, i64)> {
+    let mut parts = raw
+        .trim()
+        .split(|c: char| matches!(c, '~' | '～' | '-' | '–' | '—' | '至' | '到'));
+    let min = parts.next()?.trim().parse::<i64>().ok()?;
+    let max = parts.next()?.trim().parse::<i64>().ok()?;
+    if parts.next().is_some() || max < min {
+        return None;
+    }
+    Some((min, max))
+}
+
+fn estimated_day_price(entries: &[CodexEntryView]) -> Option<String> {
+    let mut min_total = 0i64;
+    let mut max_total = 0i64;
+    let mut counted = 0u32;
+    for entry in entries {
+        if entry.count == 0 {
+            continue;
+        }
+        let Some(quality) = entry.quality.as_deref() else {
+            continue;
+        };
+        let Some(qi) = QUALITY_ORDER.iter().position(|q| *q == quality) else {
+            continue;
+        };
+        let Some(range) = entry.fish.price_ranges.get(qi) else {
+            continue;
+        };
+        let Some((min, max)) = parse_price_range(range) else {
+            continue;
+        };
+        let count = i64::from(entry.count);
+        min_total = min_total.saturating_add(min.saturating_mul(count));
+        max_total = max_total.saturating_add(max.saturating_mul(count));
+        counted = counted.saturating_add(entry.count);
+    }
+    if counted == 0 {
+        return None;
+    }
+    Some(if min_total == max_total {
+        min_total.to_string()
+    } else {
+        format!("{min_total}~{max_total}")
+    })
+}
+
 pub fn build_codex_view(
     history: &CatchHistory,
     catalog: &[FishCatalogEntry],
@@ -503,6 +554,8 @@ pub fn build_codex_view(
         value1: format!("{collected_species}/{}", catalog.len()),
         label2: "品质进度".into(),
         value2: format!("{quality_count}/{}", catalog.len() * QUALITY_ORDER.len()),
+        label3: None,
+        value3: None,
     };
     let day_entries_all = if is_day_view {
         day_entries(history, &date, &index)
@@ -537,7 +590,7 @@ pub fn build_codex_view(
                 })
             })
             .collect();
-        // 顶部“当日鱼种 / 当日钓获”始终按当天全部记录统计，不随下方鱼类/其它分类切换。
+        // 顶部“当日鱼种 / 当日钓获 / 预估可售价”始终按当天全部记录统计（鱼类与其它合计），不随下方分类切换。
         stats = CodexStatsView {
             label1: "当日鱼种".into(),
             value1: day_entries_all
@@ -548,6 +601,10 @@ pub fn build_codex_view(
                 .to_string(),
             label2: "当日钓获".into(),
             value2: day_total_count.to_string(),
+            label3: Some("预估可售价".into()),
+            value3: Some(
+                estimated_day_price(&day_entries_all).unwrap_or_else(|| "-".to_string()),
+            ),
         };
         entries = entries_for_category;
         Some((

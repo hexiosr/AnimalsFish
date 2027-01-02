@@ -527,8 +527,6 @@ html[data-theme="dark"] .codex-search-clear:hover {
   align-content: start;
   overflow-y: auto;
   overflow-x: hidden;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(59, 130, 246, 0.42) transparent;
 }
 
 /* 鱼类卡片（玻璃条目） */

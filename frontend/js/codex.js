@@ -323,6 +323,21 @@ async function renderCodex() {
   $('codexStat1Value').textContent = view.stats.value1;
   $('codexStat2Label').textContent = view.stats.label2;
   $('codexStat2Value').textContent = view.stats.value2;
+  const stat3 = $('codexStat3');
+  if (stat3) {
+    const hasStat3 = view.stats.label3 != null && view.stats.value3 != null;
+    stat3.classList.toggle('hidden', !hasStat3);
+    if (hasStat3) {
+      $('codexStat3Label').textContent = view.stats.label3;
+      $('codexStat3Value').textContent = view.stats.value3;
+      const coin = $('codexStat3Coin');
+      const showCoin = !['', '-', '未知'].includes(String(view.stats.value3).trim());
+      if (coin) {
+        coin.innerHTML = showCoin ? ICONS.fishCoin : '';
+        coin.classList.toggle('hidden', !showCoin);
+      }
+    }
+  }
   $('codexDateBtnText').textContent = isDayView ? (isEnLang() ? formatDailyDate(state.codexDate) : view.date_label) : '选择日期';
 
   const daySummary = $('codexDaySummary');
@@ -580,7 +595,7 @@ async function renderCodexModal() {
   const descriptionText = String(fish.description || '').trim();
   const displayName = fishFormDisplayName(fish, formIdx);
   panel.innerHTML = `
-    <div class="book-detail" data-fish-name="${escapeHtml(fish.name)}">
+    <div class="book-detail${isDayView ? ' is-day-view' : ''}" data-fish-name="${escapeHtml(fish.name)}">
       <div class="book-name-banner">${escapeHtml(displayName)}</div>
       <div class="book-preview">
         ${prevBtn}
