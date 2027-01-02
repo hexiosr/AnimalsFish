@@ -257,10 +257,10 @@ window.__I18N_EN__ = {
   '最大重量（kg）': 'Max weight (kg)',
   '请输入有效的最大重量（kg）': 'Enter a valid max weight (kg)',
   '已点亮': 'Unlocked',
-  // 图鉴统计栏的标签由后端 codex.rs 下发（已收录 / 品质进度 / 当日鱼种 / 当日钓获 / 预估可售价）
+  // 图鉴统计栏的标签由后端 codex.rs 下发（已收录 / 品质进度 / 当日鱼种 / 当日钓获 / 预估可售）
   '当日鱼种': 'Species that day',
   '当日钓获': 'Catches that day',
-  '预估可售价': 'Est. sell price',
+  '预估可售': 'Est. sell price',
   '仅查看': 'Read-only',
   '当日钓获仅可查看，不能修改品质': 'Day-view catches are read-only',
   '当日钓获仅可查看，不能填写重量': 'Day-view catches are read-only',

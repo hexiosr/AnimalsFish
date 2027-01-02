@@ -590,7 +590,7 @@ pub fn build_codex_view(
                 })
             })
             .collect();
-        // 顶部“当日鱼种 / 当日钓获 / 预估可售价”始终按当天全部记录统计（鱼类与其它合计），不随下方分类切换。
+        // 顶部“当日鱼种 / 当日钓获 / 预估可售”始终按当天全部记录统计（鱼类与其它合计），不随下方分类切换。
         stats = CodexStatsView {
             label1: "当日鱼种".into(),
             value1: day_entries_all
@@ -601,7 +601,7 @@ pub fn build_codex_view(
                 .to_string(),
             label2: "当日钓获".into(),
             value2: day_total_count.to_string(),
-            label3: Some("预估可售价".into()),
+            label3: Some("预估可售".into()),
             value3: Some(
                 estimated_day_price(&day_entries_all).unwrap_or_else(|| "-".to_string()),
             ),

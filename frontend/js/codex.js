@@ -331,10 +331,9 @@ async function renderCodex() {
       $('codexStat3Label').textContent = view.stats.label3;
       $('codexStat3Value').textContent = view.stats.value3;
       const coin = $('codexStat3Coin');
-      const showCoin = !['', '-', '未知'].includes(String(view.stats.value3).trim());
       if (coin) {
-        coin.innerHTML = showCoin ? ICONS.fishCoin : '';
-        coin.classList.toggle('hidden', !showCoin);
+        coin.innerHTML = ICONS.fishCoin;
+        coin.classList.remove('hidden');
       }
     }
   }
@@ -382,7 +381,7 @@ async function renderCodex() {
   $('codexOtherTab')?.setAttribute('aria-selected', category === 'other' ? 'true' : 'false');
   const viewText = $('codexViewSelectText');
   if (viewText) {
-    viewText.textContent = isDayView ? '今日钓获' : '全部鱼类';
+    viewText.textContent = codexDefaultView() === 'today' ? '今日钓获' : '全部鱼类';
   }
   const clearDayBtn = $('codexClearDayBtn');
   if (clearDayBtn) {
